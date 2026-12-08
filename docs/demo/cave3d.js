@@ -1,7 +1,7 @@
 // Vue 3D de la cave : pièce, casiers modulaires en pin, bouteilles à leur place.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { disposition, PROF, urgence, URGENCE } from "./dispo.js?v=27";
+import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=28";
 
 const CAPS = { rouge: 0x7b1e3a, blanc: 0xe8d9a8, rose: 0xe59aa6, effervescent: 0xd9b45a, liquoreux: 0xc98a2b, autre: 0x8a8f99 };
 const VERRE = { rouge: 0x1d2a1a, blanc: 0x5d6b33, rose: 0xd8a3a0, effervescent: 0x22301c, liquoreux: 0x8a5a1c, autre: 0x2a2a2a };
@@ -211,7 +211,7 @@ export function monter(container, ctx) {
     };
     if (forme === "grille") {
       // Montants fins avec taquets : une bouteille par alvéole
-      const nc = Math.max(3, Math.round(iw / 0.082)), nl = Math.max(3, Math.floor(ih / 0.072));
+      const nc = r.colonnes || Math.max(3, Math.round(iw / 0.082)), nl = r.lignes || Math.max(3, Math.floor(ih / 0.072));
       for (let c = 1; c < nc; c++) {
         const x = -iw / 2 + (c * iw) / nc;
         panneau(g, 0.012, ih, 0.022, x, 0, PROF / 2 - 0.02); panneau(g, 0.012, ih, 0.022, x, 0, -PROF / 2 + 0.06);
@@ -253,6 +253,8 @@ export function monter(container, ctx) {
       for (let i = 0; i < nb; i++) empiler(-iw / 2 + (i * iw) / nb + (i ? EP / 2 : 0), -iw / 2 + ((i + 1) * iw) / nb - (i < nb - 1 ? EP / 2 : 0), -ih / 2, ih / 2);
       slots.sort((p, q) => p.y - q.y || p.x - q.x);
     }
+    // Places des bouteilles : la même répartition que le dessin et l'écran « Ranger mes vins » (capacité saisie par compartiment)
+    { const gg = ["vrac", "caisse"].includes(r.type) ? geometrie(forme, w, h) : geometrie(forme, w, h, r.lignes, r.colonnes); slots.length = 0; slots.push(...gg.slots); }
     if (!slots.length) slots.push({ x: 0, y: -ih / 2 + BR });
     // Étiquette verte
     const tag = etiquette(r.nom.replace(/^Casier\s*/i, "")); tag.position.set(-w / 2 + 0.06, -h / 2 + EP + 0.02, PROF / 2 + 0.002); g.add(tag);
@@ -270,7 +272,7 @@ export function monter(container, ctx) {
       const s = slots[k], tour = pris[k]++;
       // Bouteille de derrière : même place, reculée dans le casier (on voit son culot derrière celle de devant)
       const local = new THREE.Vector3(s.x + (tour ? ((tour % 2) ? 0.018 : -0.018) : 0), s.y + (tour ? 0.01 : 0), arriere ? -0.3 : 0);
-      lieux.push({ pos: g.localToWorld(local), rot: d.rot, vin: vinPar.get(b.vin_id), b });
+      lieux.push({ pos: g.localToWorld(local), rot: d.rot, vin: vinPar.get(b.vin_id), b, ech: s.r ? Math.min(1, s.r / 0.039) : 1 });
     });
   }
 
@@ -292,7 +294,7 @@ export function monter(container, ctx) {
   lieux.forEach((p, i) => {
     e.set(0, p.rot, 0); q.setFromEuler(e); // goulot et capsule vers l'avant du casier
     const pos = p.pos.clone().add(new THREE.Vector3(0, 0, -0.07).applyQuaternion(q));
-    m4.compose(pos, q, un); p.base = pos.clone(); p.q = q.clone();
+    p.sc = new THREE.Vector3(p.ech, p.ech, 1); m4.compose(pos, q, p.sc); p.base = pos.clone(); p.q = q.clone();
     [iCorps, iCol, iCaps].forEach((im) => im.setMatrixAt(i, m4));
   });
   // Couleurs : par type de vin, ou « urgence à boire » (carte de chaleur)
@@ -317,7 +319,7 @@ export function monter(container, ctx) {
     const p = lieux[i]; const avant = AV.clone().applyQuaternion(p.q);
     const pos = p.base.clone().add(avant.multiplyScalar(0.34 * k)).add(new THREE.Vector3(0, 0.06 * k, 0));
     const qq = p.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axeX, -0.35 * k));
-    m4.compose(pos, qq, un); [iCorps, iCol, iCaps].forEach((im) => { im.setMatrixAt(i, m4); im.instanceMatrix.needsUpdate = true; });
+    m4.compose(pos, qq, p.sc || un); [iCorps, iCol, iCaps].forEach((im) => { im.setMatrixAt(i, m4); im.instanceMatrix.needsUpdate = true; });
   }
   const etat = (i) => anims.get(i)?.k ?? 0;
   function animer(i, vers) { anims.set(i, { de: etat(i), a: vers, s: performance.now(), k: etat(i) }); }
