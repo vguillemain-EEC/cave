@@ -1863,6 +1863,7 @@ function glisserVins(liste, onDrop, onTap) {
 
 /* ---------------- Ranger mes vins ---------------- */
 function vRanger() {
+  if (!S.d.rangements?.length) { $("#view").innerHTML = `<div class="head"><div><h1>Ranger mes vins</h1></div></div><section class="card empty"><h2>Aucun casier pour l'instant</h2><p class="muted">Crée d'abord tes casiers ou étagères dans Mes vins (bouton « + Ajouter un rangement »), puis reviens ranger tes vins.</p><a class="btn primary" href="#vins">Aller à Mes vins</a></section>`; return; }
   if (!S.rg) S.rg = { mode: "case", file: fileRanger(), i: 0, pos: 0, hist: [], filtre: "" };
   if (S.rg.mode === "case") return vRangerCase();
   const R = S.rg, rgs = rgsTries();
