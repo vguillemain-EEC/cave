@@ -378,6 +378,40 @@ export function monter(container, ctx) {
     }
     return p;
   }
+
+  // Zoom (molette, pincement, boutons + / −) : la caméra avance ou recule. Quand un mur l'empêche de reculer,
+  // l'objectif s'élargit (grand angle) pour voir toute la cave ; tout près d'une bouteille, il se resserre (gros plan).
+  const FOV = 50, FOV_MIN = 16, FOV_MAX = 92, D_MIN = 0.09, D_MAX = Math.max(3.2, Math.hypot(W, L, H));
+  ctl.enableZoom = false; ctl.minDistance = 0.02; ctl.maxDistance = 30;
+  function zoomPar(f, cx, cy) {
+    if (!(f > 0) || f === 1) return;
+    vol = null;
+    if (f < 1 && cam.fov > FOV + 0.01) return objectif(Math.max(FOV, cam.fov * f));
+    if (f > 1 && cam.fov < FOV - 0.01) return objectif(Math.min(FOV, cam.fov * f));
+    const avant = cam.position.clone(), dir = cam.position.clone().sub(ctl.target), len = dir.length(); dir.normalize();
+    if (f < 1 && len <= D_MIN + 0.002) return objectif(Math.max(FOV_MIN, cam.fov * f));
+    if (f < 1 && cx != null) {
+      // on s'approche du point montré par la souris ou entre les deux doigts
+      const rc = renderer.domElement.getBoundingClientRect();
+      souris.set(((cx - rc.left) / rc.width) * 2 - 1, -((cy - rc.top) / rc.height) * 2 + 1); ray.setFromCamera(souris, cam);
+      const h = ray.intersectObjects(cliquables, false)[0];
+      if (h) { const d = h.point.clone().sub(ctl.target).multiplyScalar(1 - f); ctl.target.add(d); cam.position.add(d); }
+    }
+    const len2 = Math.min(D_MAX, Math.max(D_MIN, len * f));
+    const voulu = ctl.target.clone().addScaledVector(dir, len2), p = armoire ? voulu : libre(voulu.clone());
+    if (f > 1 && p.distanceTo(ctl.target) < len + (len2 - len) * 0.35) { cam.position.copy(avant); return objectif(Math.min(FOV_MAX, cam.fov * f)); }
+    cam.position.copy(p);
+  }
+  function zoomDoux(f) { const n = 12, pas = Math.pow(f, 1 / n); let i = 0; const t = () => { zoomPar(pas); if (++i < n) requestAnimationFrame(t); }; t(); }
+  const dom = renderer.domElement, doigts = new Map(); let ecart0 = 0, multi = false;
+  const ecart = () => { const [a, b] = [...doigts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  dom.addEventListener("wheel", (e) => { e.preventDefault(); const k = e.deltaMode === 1 ? 0.04 : e.deltaMode === 2 ? 0.8 : 0.0016; zoomPar(Math.exp(Math.max(-0.45, Math.min(0.45, e.deltaY * k))), e.clientX, e.clientY); }, { passive: false });
+  dom.addEventListener("pointerdown", (e) => { if (e.pointerType !== "touch") return; if (!doigts.size) multi = false; doigts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (doigts.size === 2) { multi = true; ecart0 = ecart(); } });
+  dom.addEventListener("pointermove", (e) => {
+    if (!doigts.has(e.pointerId)) return; doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (doigts.size === 2 && ecart0 > 0) { const e1 = ecart(); if (e1 > 0) { const [a, b] = [...doigts.values()]; zoomPar(ecart0 / e1, (a.x + b.x) / 2, (a.y + b.y) / 2); ecart0 = e1; } }
+  });
+  ["pointerup", "pointercancel"].forEach((t) => dom.addEventListener(t, (e) => { doigts.delete(e.pointerId); ecart0 = doigts.size === 2 ? ecart() : 0; }));
   function focus(rid) {
     const m = modules.get(rid); if (!m) return; objectif(50);
     const c = new THREE.Vector3(); m.g.getWorldPosition(c);
@@ -393,7 +427,7 @@ export function monter(container, ctx) {
   let down = null;
   renderer.domElement.addEventListener("pointerdown", (ev) => (down = [ev.clientX, ev.clientY]));
   renderer.domElement.addEventListener("pointerup", (ev) => {
-    if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
+    if (!down || multi || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 6) return;
     const rc = renderer.domElement.getBoundingClientRect();
     souris.set(((ev.clientX - rc.left) / rc.width) * 2 - 1, -((ev.clientY - rc.top) / rc.height) * 2 + 1);
     ray.setFromCamera(souris, cam);
@@ -446,7 +480,8 @@ export function monter(container, ctx) {
     filtre: (c) => { filtreCoul = c; anneaux.clear(); toutPeindre(); return lieux.filter((p) => (p.vin?.couleur || "autre") === c).length; },
     vueGenerale: () => { derniere = vueGenerale; rentrer(); vueGenerale(); },
     retour: () => { rentrer(); derniere(); },
-    zoom: (f) => { const dir = cam.position.clone().sub(ctl.target); voler(ctl.target.clone().add(dir.multiplyScalar(f)), ctl.target.clone(), 300); },
+    zoom: zoomDoux,
+    ensemble: () => { derniere = vueGenerale; rentrer(); vueGenerale(); objectif(armoire ? 62 : 80); },
     dispose: () => { stop = true; ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }
