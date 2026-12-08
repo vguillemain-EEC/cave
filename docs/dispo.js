@@ -87,6 +87,15 @@ export function geometrie(forme, w, h, nlF = 0, ncF = 0) {
       z(0, X1, Y0, Y1, (x, y) => s1(x, y) < 0 && s2(x, y) > 0); // droite
       z(X0, X1, 0, Y1, (x, y) => s1(x, y) > 0 && s2(x, y) > 0); // haut
     } else { z(X0, X1, Y0, Y1, (x, y) => s2(x, y) < 0); z(X0, X1, Y0, Y1, (x, y) => s2(x, y) > 0); }
+  } else if (forme === "losange" && ncF) {
+    // Casier à losanges (comme sur les photos) : deux diagonales et deux lattes par côté, qui passent par le milieu des bords.
+    // On obtient 4 losanges entiers qui se touchent au centre, et 4 triangles dans les coins.
+    const k = ih / iw, d = ih / 2;
+    for (const c of [-d, 0, d]) { latte(k, c); latte(-k, c); }
+    const cle = (x, y) => `${Math.floor((y - k * x) / d)}|${Math.floor((y + k * x) / d)}`, aire = new Map();
+    for (let y = Y0 + 0.005; y <= Y1; y += 0.01) for (let x = X0 + 0.005; x <= X1; x += 0.01) { const kk = cle(x, y); aire.set(kk, (aire.get(kk) || 0) + 1); }
+    for (const [kk, a] of aire) comps.push({ aire: a, x0: X0, x1: X1, y0: Y0, y1: Y1, dans: (x, y, r) => boite(x, y, r, X0, X1, Y0, Y1) && loin(x, y, r) && cle(x, y) === kk });
+    comps.sort((p, q) => q.aire - p.aire);
   } else if (forme === "losange") {
     const pas = 0.17, lim = (iw + ih) / 2 + pas, d0 = -Math.ceil(lim / pas) * pas;
     for (let c = d0; c <= lim; c += pas) { latte(1, c); latte(-1, c); }
@@ -114,7 +123,8 @@ export function geometrie(forme, w, h, nlF = 0, ncF = 0) {
   else {
     // Capacité saisie : ncF bouteilles par compartiment (losange coupé au bord : au prorata), lignes × colonnes pour une clayette
     const plein = Math.max(1, ...brut.map((p) => p.length));
-    const voulu = forme === "clayette" ? [Math.max(1, (nlF || 1) * ncF)] : comps.map((_, i) => (forme === "losange" ? (brut[i].length ? Math.max(1, Math.round((ncF * brut[i].length) / plein)) : 0) : ncF));
+    const amax = Math.max(1, ...comps.map((c) => c.aire || 0));
+    const voulu = forme === "clayette" ? [Math.max(1, (nlF || 1) * ncF)] : comps.map((c, i) => (forme !== "losange" ? ncF : c.aire ? (c.aire >= amax * 0.9 ? ncF : Math.max(1, Math.round(ncF / 4))) : brut[i].length ? Math.max(1, Math.round((ncF * brut[i].length) / plein)) : 0));
     let r = BR, pl = brut;
     while (r > BR * 0.6 && pl.some((p, i) => p.length < voulu[i])) { r *= 0.96; pl = comps.map((c) => tasser(c, r)); }
     pl.forEach((p, i) => p.slice(0, voulu[i]).forEach((q) => slots.push({ ...q, r })));

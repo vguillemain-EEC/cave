@@ -1,7 +1,7 @@
 // Vue 3D de la cave : pièce, casiers modulaires en pin, bouteilles à leur place.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=28";
+import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=30";
 
 const CAPS = { rouge: 0x7b1e3a, blanc: 0xe8d9a8, rose: 0xe59aa6, effervescent: 0xd9b45a, liquoreux: 0xc98a2b, autre: 0x8a8f99 };
 const VERRE = { rouge: 0x1d2a1a, blanc: 0x5d6b33, rose: 0xd8a3a0, effervescent: 0x22301c, liquoreux: 0x8a5a1c, autre: 0x2a2a2a };
@@ -237,6 +237,11 @@ export function monter(container, ctx) {
       latte(-k, 0); // diagonale : du haut gauche au bas droit
       if (forme === "croix") latte(k, 0);
       empiler(-iw / 2, iw / 2, -ih / 2, ih / 2, libre);
+    } else if (forme === "losange" && r.colonnes && r.type !== "vrac" && r.type !== "caisse") {
+      // Casier à losanges : mêmes lattes que le dessin (4 losanges entiers et des triangles sur les bords)
+      for (const t of geometrie(forme, w, h, r.lignes, r.colonnes).traits) {
+        const L = Math.hypot(t.x2 - t.x1, t.y2 - t.y1); panneau(g, L, 0.012, PROF * 0.96, (t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2, 0, Math.atan2(t.y2 - t.y1, t.x2 - t.x1));
+      }
     } else if (forme === "losange") {
       // Treillis de losanges à 45°
       const pas = 0.17, lim = (iw + ih) / 2 + pas;
