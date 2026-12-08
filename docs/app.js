@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { positions, longueurMur, PROF, geometrie, placer, urgence, URGENCE } from "./dispo.js?v=27";
+import { positions, longueurMur, PROF, geometrie, placer, urgence, URGENCE } from "./dispo.js?v=28";
 
 const CFG = window.CAVE_CONFIG;
 const sb = createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { flowType: "pkce" } });
@@ -133,7 +133,8 @@ function phase(v) {
 const profRg = (r) => (r && +S.d.caves.find((c) => c.id === r.cave_id)?.plan?.prof?.[r.id]) || 1;
 const ARR = "Arrière";
 const cleB = (b) => `${b.ligne}|${b.colonne}|${b.emplacement === ARR ? 2 : 1}`;
-const capRg = (x) => (["caisse", "vrac"].includes(x.type) ? 0 : x.lignes * x.colonnes * profRg(x));
+const formeDe = (x) => x.forme || (x.type === "losange" ? "losange" : ["vrac", "caisse"].includes(x.type) ? "vrac" : "grille");
+const capRg = (x) => (["caisse", "vrac"].includes(x.type) ? 0 : (["grille", "clayette"].includes(formeDe(x)) ? x.lignes * x.colonnes : geometrie(formeDe(x), +x.largeur_m || 0.5, +x.hauteur_m || 0.5, x.lignes, x.colonnes).slots.length) * profRg(x));
 function emplacementTxt(b) {
   if (!b.rangement_id) return b.emplacement || "Non rangée";
   const r = S.d.rangements.find((x) => x.id === b.rangement_id); if (!r) return "Non rangée";
@@ -724,7 +725,7 @@ function vCasiersMur(cave, rgs) {
   for (const r of liste) {
     const w = +r.largeur_m || 0.5, h = +r.hauteur_m || 0.5, forme = r.forme || (r.type === "losange" ? "losange" : ["vrac", "caisse"].includes(r.type) ? "vrac" : "grille");
     const ox = pad + cm(POS[r.id].x + w / 2), oy = pad + cm(Ht - POS[r.id].y - h / 2);
-    const g = geometrie(forme, w, h, r.lignes, r.colonnes), bs = S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id), pl = placer(r, g.slots, bs);
+    const g = ["vrac", "caisse"].includes(r.type) ? geometrie(forme, w, h) : geometrie(forme, w, h, r.lignes, r.colonnes), bs = S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id), pl = placer(r, g.slots, bs);
     const X = (x) => +(ox + x * 100).toFixed(1), Y = (y) => +(oy - y * 100).toFixed(1);
     const occ = new Set(pl.map((p) => p.k));
     svg += `<g class="cm-c"><rect x="${X(-w / 2)}" y="${Y(h / 2)}" width="${cm(w)}" height="${cm(h)}" class="cm-cadre"/><rect x="${X(-g.iw / 2)}" y="${Y(g.ih / 2)}" width="${cm(g.iw)}" height="${cm(g.ih)}" class="cm-fond"/>`;
@@ -771,7 +772,7 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=28"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=29"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
@@ -1160,7 +1161,7 @@ function svgCasier(r, prof = 1) {
     const g = geometrie(r.forme || "grille", r.largeur_m, r.hauteur_m, r.lignes, r.colonnes);
     const X = (x) => ox + x * 100, Y = (y) => oy - y * 100;
     let R = 3.9;
-    if ((r.forme || "grille") === "grille") R = Math.min((g.iw * 100) / r.colonnes, (g.ih * 100) / r.lignes) * 0.42;
+    if ((r.forme || "grille") === "grille") R = Math.min((g.iw * 100) / r.colonnes, (g.ih * 100) / r.lignes) * 0.42; else if (g.slots[0]?.r) R = g.slots[0].r * 100 * 0.95;
     const pleins = g.slots.map((_, i) => hashN(i + 11) < 0.72);
     if (prof > 1) g.slots.forEach((sl, i) => (s += culBouteille(u, X(sl.x) + R * 0.28, Y(sl.y) - R * 0.32, R, i + 500, hashN(i + 41) < 0.6, true)));
     g.slots.forEach((sl, i) => (s += culBouteille(u, X(sl.x), Y(sl.y), R, i, pleins[i])));
@@ -1247,7 +1248,7 @@ function apercuRg(caveId, r0) {
     + `<rect x="${X(-w / 2) - 1.5}" y="${Y(h / 2) - 1.5}" width="${cm(w) + 3}" height="${cm(h) + 3}" class="rp-sel"/></g>`;
   const deborde = p.x < -0.001 || p.x + w > L + 0.001 || p.y + h > H + 0.001;
   const chev = autres.some((a) => { const q = POS[a.id], aw = +a.largeur_m || 0.5, ah = +a.hauteur_m || 0.5; return p.x < q.x + aw - 0.01 && q.x < p.x + w - 0.01 && p.y < q.y + ah - 0.01 && q.y < p.y + h - 0.01; });
-  const cap = vrac ? null : r.lignes * r.colonnes * prof;
+  const cap = vrac ? null : (["grille", "clayette"].includes(r.forme || "grille") ? r.lignes * r.colonnes : g.slots.length) * prof;
   const rendu = svgCasier(r, prof), lab = (f, n) => f(n);
   const numeros = vrac ? "Sans place numérotée" : `${esc(labL({ ...r, libelle_lignes: $("#rpl").value || "R" }, 1))} à ${esc(labL({ ...r, libelle_lignes: $("#rpl").value || "R" }, r.lignes))} · ${esc(labC({ ...r, libelle_colonnes: $("#rpc").value }, 1))} à ${esc(labC({ ...r, libelle_colonnes: $("#rpc").value }, r.colonnes))}`;
   const grille = `<figure class="rp-rendu"><svg viewBox="0 0 ${rendu.VW.toFixed(1)} ${rendu.VH.toFixed(1)}" role="img" aria-label="Rendu du rangement">${rendu.svg}</svg><figcaption>${numeros}</figcaption></figure>`;
@@ -1260,8 +1261,8 @@ function formRangement(caveId, r = null) {
   modal(`<h2>${r ? "Modifier le rangement" : "Nouveau rangement"}</h2><div id="rprev" class="rg-prev"></div><div class="form">
     <label class="f wide">Nom<input id="rn" value="${esc(r?.nom ?? "")}" placeholder="Casier 1"></label>
     <label class="f wide">Type<select id="rt">${Object.entries(TYPES_RG).map(([k, l]) => `<option value="${k}" ${r?.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-    <label class="f">Rangées / étagères<input id="rl" type="number" min="1" max="60" value="${r?.lignes ?? 4}"></label>
-    <label class="f">Colonnes / emplacements<input id="rc" type="number" min="1" max="60" value="${r?.colonnes ?? 6}"></label>
+    <label class="f" id="frl">Rangées / étagères<input id="rl" type="number" min="1" max="60" value="${r?.lignes ?? 4}"></label>
+    <label class="f" id="frc"><span id="lrc">Colonnes / emplacements</span><input id="rc" type="number" min="1" max="60" value="${r?.colonnes ?? 6}"></label>
     <label class="f">Préfixe des rangées<input id="rpl" value="${esc(r?.libelle_lignes ?? "R")}" maxlength="6"></label>
     <label class="f">Préfixe des colonnes<input id="rpc" value="${esc(r?.libelle_colonnes ?? "C")}" maxlength="6"></label>
     <label class="f">Forme (3D)<select id="rfo">${Object.entries(FORMES).map(([k, l]) => `<option value="${k}" ${(r?.forme ?? "grille") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
@@ -1273,9 +1274,12 @@ function formRangement(caveId, r = null) {
     <label class="f">Profondeur<select id="rpr"><option value="1">1 bouteille par place</option><option value="2" ${profRg(r) === 2 ? "selected" : ""}>2 bouteilles l'une derrière l'autre</option></select></label></div>
     <div class="note">Exemples de numérotation : R1 C4, Étagère 2 Empl. 3, A1… Pour une caisse ou du vrac, les dimensions sont ignorées.</div>
     <div class="dlg-foot">${r ? `<button class="btn danger" id="del" type="button">Supprimer</button>` : ""}<button class="btn" value="x" formnovalidate>Annuler</button><button class="btn primary" id="ok" type="button">Enregistrer</button></div>`, () => {
-    const maj = () => apercuRg(caveId, r); $("#modal form").addEventListener("input", maj); $("#modal form").addEventListener("change", maj); maj();
+    const COMPART = { croix: "Bouteilles par triangle de la croix", diagonale: "Bouteilles par triangle", cases: "Bouteilles par case", vrac: "Bouteilles par colonne", losange: "Bouteilles par losange" };
+    const champs = () => { const f = $("#rfo").value, c = COMPART[f] && !["caisse", "vrac"].includes($("#rt").value); $("#frl").hidden = !!c; $("#lrc").textContent = c ? COMPART[f] : f === "clayette" ? "Bouteilles par rangée" : "Colonnes / emplacements"; };
+    const maj = () => { champs(); apercuRg(caveId, r); }; $("#modal form").addEventListener("input", maj); $("#modal form").addEventListener("change", maj); maj();
     $("#ok").onclick = async () => {
       const row = { cave_id: caveId, nom: $("#rn").value.trim() || "Rangement", type: $("#rt").value, lignes: Math.max(1, Math.min(60, +$("#rl").value || 1)), colonnes: Math.max(1, Math.min(60, +$("#rc").value || 1)), libelle_lignes: $("#rpl").value || "R", libelle_colonnes: $("#rpc").value ?? "" };
+      if ($("#frl").hidden) row.lignes = Math.max(1, Math.min(60, geometrie($("#rfo").value, +$("#rlw").value || 0.5, +$("#rlh").value || 0.5, 1, row.colonnes).comps));
       if ("forme" in (S.d.rangements[0] ?? { forme: 1 })) Object.assign(row, { forme: $("#rfo").value, mur: $("#rmu").value, plan_col: +$("#rpx").value || 0, plan_niv: +$("#rpy").value || 0, largeur_m: +$("#rlw").value || 0.5, hauteur_m: +$("#rlh").value || 0.5 });
       let id = r?.id;
       if (r) await q(sb.from(T("rangements")).update(row).eq("id", r.id));
@@ -1747,7 +1751,7 @@ const rgsTries = () => S.d.rangements.slice().sort((a, b) => (a.cave_id === S.ui
 /** Places d'un casier et leur occupation. Une place k est enregistrée en ligne/colonne comme le fait placer(). */
 function casierRg(r) {
   const forme = formeRg(r), w = +r.largeur_m || 0.5, h = +r.hauteur_m || 0.5, C = r.colonnes || 6, pr = profRg(r), vrac = sansPlace(r), grille = forme === "grille";
-  const g = geometrie(forme, w, h, r.lignes, r.colonnes);
+  const g = vrac ? geometrie(forme, w, h) : geometrie(forme, w, h, r.lignes, r.colonnes);
   const bs = S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id);
   const av = new Map(), ar = new Map();
   for (const p of placer(r, g.slots, bs)) { const m = p.arriere ? ar : av; if (!m.has(p.k)) m.set(p.k, p.b); }
@@ -1770,7 +1774,7 @@ function dessinRg(K, cur) {
   }
   const u = `k${++SVGU}`, W = w * 100, H = h * 100, m = grille ? 9 : 5, VW = W + 2 * m, VH = H + 2 * m, E = 1.8;
   const ox = m + W / 2, oy = m + H / 2, X = (x) => ox + x * 100, Y = (y) => oy - y * 100;
-  const R = grille ? Math.min((g.iw * 100) / (r.colonnes || 1), (g.ih * 100) / (r.lignes || 1)) * 0.42 : 3.7;
+  const R = grille ? Math.min((g.iw * 100) / (r.colonnes || 1), (g.ih * 100) / (r.lignes || 1)) * 0.42 : (g.slots[0]?.r ?? 0.039) * 100 * 0.95;
   let s = defsRendu(u) + `<rect width="${VW}" height="${VH}" rx="4" fill="url(#${u}mur)"/><rect x="${m}" y="${m}" width="${W}" height="${H}" fill="url(#${u}fd)"/>`;
   for (const [k, b] of K.ar) { const sl = g.slots[k]; if (sl) s += bouteilleRg(u, X(sl.x) + R * 0.28, Y(sl.y) - R * 0.32, R, vinDe(b), k + 500, true); }
   g.slots.forEach((sl, k) => { const b = K.av.get(k); s += b ? bouteilleRg(u, X(sl.x), Y(sl.y), R, vinDe(b), k) : vrac ? "" : culBouteille(u, X(sl.x), Y(sl.y), R, k, false); });
@@ -2223,7 +2227,7 @@ function bandeauConso() {
 /* ---------------- Première connexion : cave de démonstration, tutoriel, création de la cave ---------------- */
 async function entrerDemo() {
   try {
-    const d = await (await fetch("demo.json?v=22")).json();
+    const d = await (await fetch(window.CAVE_DEMO ? "demo/demo.json?v=7" : "demo.json?v=23")).json();
     if (window.CAVE_DEMO) d.bouteilles.slice(0, 22).forEach((b) => Object.assign(b, { rangement_id: null, ligne: null, colonne: null, emplacement: null }));
     S.vrai = S.d; S.d = d; S.demo = true; S.ui.cave = d.caves[0].id; S.ui.mode = "3d";
   } catch (e) { console.warn("démo indisponible", e); }

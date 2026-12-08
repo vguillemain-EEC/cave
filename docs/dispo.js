@@ -65,33 +65,62 @@ export function geometrie(forme, w, h, nlF = 0, ncF = 0) {
     for (let c = 1; c < nc; c++) { const x = -iw / 2 + (c * iw) / nc; traits.push({ x1: x, y1: -ih / 2, x2: x, y2: ih / 2, e: 0.012 }); }
     for (let c = 0; c <= nc; c++) for (let l = 1; l < nl; l++) { const x = -iw / 2 + (c * iw) / nc, y = ih / 2 - (l * ih) / nl; traits.push({ x1: x - 0.015, y1: y, x2: x + 0.015, y2: y, e: 0.012 }); }
     for (let l = 1; l <= nl; l++) for (let c = 1; c <= nc; c++) slots.push({ x: -iw / 2 + ((c - 0.5) * iw) / nc, y: ih / 2 - (l * ih) / nl + 0.04, l, c });
-  } else if (forme === "cases") {
+    return { iw, ih, traits, slots, comps: nl };
+  }
+  // Compartiments du casier : triangles d'une croix ou d'une diagonale, cases, colonnes de vrac, losanges.
+  const comps = [];
+  const boite = (x, y, r, x0, x1, y0, y1) => x >= x0 + r - 1e-6 && x <= x1 - r + 1e-6 && y >= y0 + r - 1e-6 && y <= y1 - r + 1e-6;
+  const loin = (x, y, r) => lattes.every(([s, c]) => Math.abs(s * x - y + c) / Math.hypot(s, 1) > r + 0.006);
+  const rect = (x0, x1, y0, y1) => comps.push({ x0, x1, y0, y1, dans: (x, y, r) => boite(x, y, r, x0, x1, y0, y1) });
+  const X0 = -iw / 2, X1 = iw / 2, Y0 = -ih / 2, Y1 = ih / 2;
+  if (forme === "cases") {
     const nc = 5, nl = ih >= 0.3 ? 2 : 1;
     for (let c = 1; c < nc; c++) { const x = -iw / 2 + (c * iw) / nc; traits.push({ x1: x, y1: -ih / 2, x2: x, y2: ih / 2, e: EPAIS }); }
     for (let l = 1; l < nl; l++) { const y = ih / 2 - (l * ih) / nl; traits.push({ x1: -iw / 2, y1: y, x2: iw / 2, y2: y, e: EPAIS }); }
-    for (let l = 0; l < nl; l++) for (let c = 0; c < nc; c++) {
-      const x0 = -iw / 2 + (c * iw) / nc + EPAIS / 2, x1 = -iw / 2 + ((c + 1) * iw) / nc - EPAIS / 2, y1 = ih / 2 - (l * ih) / nl - EPAIS / 2, y0 = ih / 2 - ((l + 1) * ih) / nl + EPAIS / 2;
-      const n0 = slots.length; empiler(x0, x1, y0, y1); if (slots.length === n0) slots.push({ x: (x0 + x1) / 2, y: y0 + BR });
-    }
+    for (let l = 0; l < nl; l++) for (let c = 0; c < nc; c++) rect(-iw / 2 + (c * iw) / nc + EPAIS / 2, -iw / 2 + ((c + 1) * iw) / nc - EPAIS / 2, ih / 2 - ((l + 1) * ih) / nl + EPAIS / 2, ih / 2 - (l * ih) / nl - EPAIS / 2);
   } else if (forme === "croix" || forme === "diagonale") {
     const k = ih / iw; latte(-k, 0); if (forme === "croix") latte(k, 0);
-    empiler(-iw / 2, iw / 2, -ih / 2, ih / 2, libre);
+    const s1 = (x, y) => y - k * x, s2 = (x, y) => y + k * x, z = (x0, x1, y0, y1, t) => comps.push({ x0, x1, y0, y1, dans: (x, y, r) => boite(x, y, r, x0, x1, y0, y1) && t(x, y) && loin(x, y, r) });
+    if (forme === "croix") {
+      z(X0, X1, Y0, 0, (x, y) => s1(x, y) < 0 && s2(x, y) < 0); // bas
+      z(X0, 0, Y0, Y1, (x, y) => s1(x, y) > 0 && s2(x, y) < 0); // gauche
+      z(0, X1, Y0, Y1, (x, y) => s1(x, y) < 0 && s2(x, y) > 0); // droite
+      z(X0, X1, 0, Y1, (x, y) => s1(x, y) > 0 && s2(x, y) > 0); // haut
+    } else { z(X0, X1, Y0, Y1, (x, y) => s2(x, y) < 0); z(X0, X1, Y0, Y1, (x, y) => s2(x, y) > 0); }
   } else if (forme === "losange") {
     const pas = 0.17, lim = (iw + ih) / 2 + pas, d0 = -Math.ceil(lim / pas) * pas;
     for (let c = d0; c <= lim; c += pas) { latte(1, c); latte(-1, c); }
-    for (let a = d0; a <= lim; a += pas) for (let b = d0; b <= lim; b += pas) {
-      const u = a + pas / 2, v = b + pas / 2, x = (v - u) / 2, y = (u + v) / 2 - pas * 0.12;
-      if (Math.abs(x) <= iw / 2 - 0.03 && Math.abs(y) <= ih / 2 - 0.03) slots.push({ x, y });
-    }
-    slots.sort((p, q) => p.y - q.y || Math.abs(p.x) - Math.abs(q.x));
+    const cle = (x, y) => `${Math.floor((y - x - d0) / pas)}|${Math.floor((y + x - d0) / pas)}`, vues = new Set();
+    for (let y = Y0 + BR; y <= Y1 - BR; y += 0.01) for (let x = X0 + BR; x <= X1 - BR; x += 0.01) if (loin(x, y, BR)) vues.add(cle(x, y));
+    for (const kk of vues) comps.push({ x0: X0, x1: X1, y0: Y0, y1: Y1, dans: (x, y, r) => boite(x, y, r, X0, X1, Y0, Y1) && loin(x, y, r) && cle(x, y) === kk });
   } else {
     const nb = iw >= 0.46 && forme !== "clayette" ? 2 : 1;
     if (nb === 2) traits.push({ x1: 0, y1: -ih / 2, x2: 0, y2: ih / 2, e: EPAIS });
-    for (let i = 0; i < nb; i++) empiler(-iw / 2 + (i * iw) / nb + (i ? EPAIS / 2 : 0), -iw / 2 + ((i + 1) * iw) / nb - (i < nb - 1 ? EPAIS / 2 : 0), -ih / 2, ih / 2);
-    slots.sort((p, q) => p.y - q.y || p.x - q.x);
+    for (let i = 0; i < nb; i++) rect(-iw / 2 + (i * iw) / nb + (i ? EPAIS / 2 : 0), -iw / 2 + ((i + 1) * iw) / nb - (i < nb - 1 ? EPAIS / 2 : 0), -ih / 2, ih / 2);
+  }
+  // Bouteilles couchées en quinconce dans un compartiment, depuis le bas
+  const tasser = (c, r) => {
+    let best = [];
+    for (const dec of [0, 1]) {
+      const out = [], cx = (c.x0 + c.x1) / 2;
+      for (let k = 0, y = c.y0 + r; y <= c.y1 - r + 1e-6; k++, y += r * 1.74) for (let x = c.x0 + r + ((k + dec) % 2 ? r : 0); x <= c.x1 - r + 1e-6; x += 2 * r) if (c.dans(x, y, r)) out.push({ x, y });
+      out.sort((a, b) => a.y - b.y || Math.abs(a.x - cx) - Math.abs(b.x - cx));
+      if (out.length > best.length) best = out;
+    }
+    return best;
+  };
+  const brut = comps.map((c) => tasser(c, BR));
+  if (!ncF) { brut.forEach((p) => slots.push(...p)); } // sans capacité saisie : ce qui tient naturellement
+  else {
+    // Capacité saisie : ncF bouteilles par compartiment (losange coupé au bord : au prorata), lignes × colonnes pour une clayette
+    const plein = Math.max(1, ...brut.map((p) => p.length));
+    const voulu = forme === "clayette" ? [Math.max(1, (nlF || 1) * ncF)] : comps.map((_, i) => (forme === "losange" ? (brut[i].length ? Math.max(1, Math.round((ncF * brut[i].length) / plein)) : 0) : ncF));
+    let r = BR, pl = brut;
+    while (r > BR * 0.6 && pl.some((p, i) => p.length < voulu[i])) { r *= 0.96; pl = comps.map((c) => tasser(c, r)); }
+    pl.forEach((p, i) => p.slice(0, voulu[i]).forEach((q) => slots.push({ ...q, r })));
   }
   if (!slots.length) slots.push({ x: 0, y: -ih / 2 + BR });
-  return { iw, ih, traits, slots };
+  return { iw, ih, traits, slots, comps: comps.length };
 }
 /** Place les bouteilles d'un casier dans ses emplacements (stable : dépend de leur ligne/colonne d'inventaire). */
 export function placer(r, slots, bs) {
