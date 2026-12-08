@@ -124,7 +124,7 @@ export function geometrie(forme, w, h, nlF = 0, ncF = 0) {
     // Capacité saisie : ncF bouteilles par compartiment (losange coupé au bord : au prorata), lignes × colonnes pour une clayette
     const plein = Math.max(1, ...brut.map((p) => p.length));
     const amax = Math.max(1, ...comps.map((c) => c.aire || 0));
-    const voulu = forme === "clayette" ? [Math.max(1, (nlF || 1) * ncF)] : comps.map((c, i) => (forme !== "losange" ? ncF : c.aire ? Math.max(1, Math.round((ncF * c.aire) / amax)) : brut[i].length ? Math.max(1, Math.round((ncF * brut[i].length) / plein)) : 0));
+    const voulu = forme === "clayette" ? [Math.max(1, (nlF || 1) * ncF)] : comps.map((c, i) => (forme !== "losange" ? ncF : c.aire ? (c.aire >= amax * 0.9 ? ncF : Math.max(1, Math.round(ncF / 4))) : brut[i].length ? Math.max(1, Math.round((ncF * brut[i].length) / plein)) : 0));
     let r = BR, pl = brut;
     while (r > BR * 0.6 && pl.some((p, i) => p.length < voulu[i])) { r *= 0.96; pl = comps.map((c) => tasser(c, r)); }
     pl.forEach((p, i) => p.slice(0, voulu[i]).forEach((q) => slots.push({ ...q, r })));

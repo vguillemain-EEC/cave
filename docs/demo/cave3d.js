@@ -1,7 +1,7 @@
 // Vue 3D de la cave : pièce, casiers modulaires en pin, bouteilles à leur place.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=29";
+import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=30";
 
 const CAPS = { rouge: 0x7b1e3a, blanc: 0xe8d9a8, rose: 0xe59aa6, effervescent: 0xd9b45a, liquoreux: 0xc98a2b, autre: 0x8a8f99 };
 const VERRE = { rouge: 0x1d2a1a, blanc: 0x5d6b33, rose: 0xd8a3a0, effervescent: 0x22301c, liquoreux: 0x8a5a1c, autre: 0x2a2a2a };
