@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { positions, longueurMur, PROF, geometrie, placer, urgence, URGENCE } from "./dispo.js?v=28";
+import { positions, longueurMur, PROF, geometrie, placer, urgence, URGENCE } from "./dispo.js?v=29";
 
 const CFG = window.CAVE_CONFIG;
 const sb = createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { flowType: "pkce" } });
@@ -772,7 +772,7 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=29"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=30"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
@@ -2227,7 +2227,7 @@ function bandeauConso() {
 /* ---------------- Première connexion : cave de démonstration, tutoriel, création de la cave ---------------- */
 async function entrerDemo() {
   try {
-    const d = await (await fetch(window.CAVE_DEMO ? "demo/demo.json?v=7" : "demo.json?v=23")).json();
+    const d = await (await fetch(window.CAVE_DEMO ? "demo/demo.json?v=8" : "demo.json?v=24")).json();
     if (window.CAVE_DEMO) d.bouteilles.slice(0, 22).forEach((b) => Object.assign(b, { rangement_id: null, ligne: null, colonne: null, emplacement: null }));
     S.vrai = S.d; S.d = d; S.demo = true; S.ui.cave = d.caves[0].id; S.ui.mode = "3d";
   } catch (e) { console.warn("démo indisponible", e); }
