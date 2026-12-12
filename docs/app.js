@@ -1398,18 +1398,32 @@ function choixEmplacement(prefix, avecAuto = false) {
   const opts = caves.length > 1 ? caves.map((c) => `<optgroup label="${esc(c.nom)}">${S.d.rangements.filter((r) => r.cave_id === c.id).map(opt).join("")}</optgroup>`).join("") : S.d.rangements.map(opt).join("");
   return `<label class="f">Rangement<select id="${prefix}r" class="emp-r" data-p="${prefix}" data-auto="${avecAuto ? 1 : ""}"><option value="">Non rangée</option>${opts}</select></label>
     <label class="f">Rangée<select id="${prefix}l" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
-    <label class="f">Colonne<select id="${prefix}c" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>`;
+    <label class="f">Colonne<select id="${prefix}c" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
+    <div class="f wide emp-plan" id="${prefix}plan" hidden></div>`;
 }
 document.addEventListener("change", (e) => {
   const sel = e.target.closest?.(".emp-r"); if (!sel) return;
   const p = sel.dataset.p, r = S.d.rangements.find((x) => x.id === sel.value), vide = `<option value="">${sel.dataset.auto ? "Auto" : "—"}</option>`;
   const L = $(`#${p}l`), C = $(`#${p}c`);
-  if (!r || ["caisse", "vrac"].includes(r.type)) { L.innerHTML = C.innerHTML = vide; L.disabled = C.disabled = true; return; }
+  if (!r || ["caisse", "vrac"].includes(r.type)) { L.innerHTML = C.innerHTML = vide; L.disabled = C.disabled = true; const P = $(`#${p}plan`); if (P) { P.hidden = true; P.innerHTML = ""; } return; }
   const occ = new Set(S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id).map(cleB)), pr = profRg(r);
   const pleine = (l, c) => [1, 2].slice(0, pr).every((d) => occ.has(`${l}|${c}|${d}`));
   const majC = () => { const l = +L.value; C.innerHTML = vide + Array.from({ length: r.colonnes }, (_, i) => i + 1).map((c) => `<option value="${c}">${esc(labC(r, c) || c)}${l && pleine(l, c) ? " (occupée)" : l && pr > 1 && occ.has(`${l}|${c}|1`) ? " (place arrière libre)" : ""}</option>`).join(""); };
   L.innerHTML = vide + Array.from({ length: r.lignes }, (_, i) => i + 1).map((l) => { const libres = Array.from({ length: r.colonnes }, (_, i) => i + 1).reduce((n, c) => n + [1, 2].slice(0, pr).filter((d) => !occ.has(`${l}|${c}|${d}`)).length, 0); return `<option value="${l}">${esc(labL(r, l))} · ${libres} libre${libres > 1 ? "s" : ""}</option>`; }).join("");
-  L.disabled = C.disabled = false; L.onchange = majC; majC();
+  L.disabled = C.disabled = false; majC();
+  // Le vrai casier s'affiche : on touche la place voulue, la rangée et la colonne se remplissent.
+  const P = $(`#${p}plan`), NC = r.colonnes || 6, kSel = () => (+L.value && +C.value ? (+L.value - 1) * NC + (+C.value - 1) : -1);
+  const dessiner = () => {
+    if (!P) return; const K = casierRg(r), k = kSel();
+    P.hidden = false;
+    P.innerHTML = `<div class="emp-plan-t">${k >= 0 ? `Place choisie : <b>${esc(K.nomK(k))}</b>` : "Touche une place libre dans le casier"}</div><div class="rgk-wrap">${dessinRg(K, k)}</div>`;
+  };
+  L.onchange = () => { majC(); dessiner(); }; C.onchange = dessiner;
+  if (P) P.onclick = (ev) => {
+    const t = ev.target.closest("[data-k]"); if (!t) return; const k = +t.dataset.k;
+    L.value = String(Math.floor(k / NC) + 1); majC(); C.value = String((k % NC) + 1); dessiner();
+  };
+  dessiner();
 });
 function placesLibres(rid, n, l0, c0) {
   const r = S.d.rangements.find((x) => x.id === rid); if (!r) return Array(n).fill({});
@@ -1848,10 +1862,10 @@ function brancherChoixRg(R, rgs) {
   const cv = $("#rg-caves"); if (cv) cv.onclick = (e) => { const t = e.target.closest("[data-cave]"); const r = t && rgs.find((x) => x.cave_id === t.dataset.cave); if (r && r.id !== R.rid) { R.rid = r.id; R.pos = 0; vRanger(); } };
 }
 /** Glisser un vin de la liste vers une place (souris : on glisse ; doigt : appui long puis glisser). Un simple toucher appelle onTap. */
-function glisserVins(liste, onDrop, onTap) {
-  liste.querySelectorAll("[data-v]").forEach((el) => {
+function glisserVins(liste, onDrop, onTap, sel = "[data-v]", cle = "v") {
+  liste.querySelectorAll(sel).forEach((el) => {
     el.querySelector("img")?.setAttribute("draggable", "false");
-    el.onclick = (e) => { if (e.detail === 0) onTap(el.dataset.v); };
+    if (onTap) el.onclick = (e) => { if (e.detail === 0) onTap(el.dataset[cle]); };
     el.onpointerdown = (e) => {
       if (e.button > 0 || el.disabled) return;
       const x0 = e.clientX, y0 = e.clientY, touch = e.pointerType !== "mouse";
@@ -1866,7 +1880,7 @@ function glisserVins(liste, onDrop, onTap) {
         drag = true; el.classList.add("drag"); navigator.vibrate?.(8);
         gh = document.createElement("div"); gh.className = "rg-ghost";
         const im = el.querySelector("img"); if (im) gh.append(im.cloneNode());
-        const b = document.createElement("b"); b.textContent = el.querySelector("b")?.textContent || "Vin"; gh.append(b);
+        const b = document.createElement("b"); b.textContent = el.querySelector("b")?.textContent || el.querySelector("title")?.textContent?.split(" · ")[0] || "Vin"; gh.append(b);
         document.body.append(gh); bouge();
         document.addEventListener("touchmove", bloque, { passive: false });
         const yd = py, auto = () => { if (!drag) return; if (py < 70 && py < yd - 20) scrollBy(0, -12); else if (py > innerHeight - 70 && py > yd + 20) scrollBy(0, 12); bouge(); raf = requestAnimationFrame(auto); };
@@ -1878,7 +1892,7 @@ function glisserVins(liste, onDrop, onTap) {
         document.removeEventListener("touchmove", bloque); gh?.remove(); el.classList.remove("drag"); cible?.classList.remove("over");
       };
       const move = (ev) => { px = ev.clientX; py = ev.clientY; if (drag) return; if (Math.hypot(px - x0, py - y0) > 8) { if (touch) fin(); else debut(); } };
-      const up = () => { const d = drag, c = cible; fin(); if (!d) onTap(el.dataset.v); else if (c) onDrop(el.dataset.v, c); };
+      const up = () => { const d = drag, c = cible; fin(); if (!d) onTap?.(el.dataset[cle]); else if (c) onDrop(el.dataset[cle], c); };
       if (touch) timer = setTimeout(debut, 260);
       addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", fin);
     };
@@ -1922,6 +1936,7 @@ function vRanger() {
     toast(`${v.domaine} → ${places.length > 1 ? `${places.length} places` : der.k != null ? (K.grille ? "" : "place ") + K.nomK(der.k) : nomRg(r)}`);
     vRanger();
   };
+  glisserRanges(K, R);
   $("#rg-cas").onclick = (e) => {
     const bb = e.target.closest("[data-b]"); if (bb) return retirerRg(bb.dataset.b, r);
     const t = e.target.closest("[data-k],[data-zone]"); if (!t) return;
@@ -1986,6 +2001,7 @@ function vRangerCase() {
       .sort((a, b) => (b.v.id === dernier) - (a.v.id === dernier) || String(a.v.domaine).localeCompare(b.v.domaine) || (a.v.millesime ?? 0) - (b.v.millesime ?? 0));
     z.innerHTML = vs.map(({ v, n }) => `<button type="button" class="rg-v${v.id === dernier ? " dern" : ""}" data-v="${v.id}" title="Glisser sur une place, ou toucher"><img src="${esc(pic(v))}" alt=""><span><b>${esc(v.domaine)}</b><small>${esc([v.cuvee, v.millesime ?? "NM"].filter(Boolean).join(" · "))}</small></span><em>×${n}</em><i class="rg-poignee" aria-hidden="true">⠿</i></button>`).join("") || `<p class="muted">Aucun vin non rangé ne correspond.</p>`;
     glisserVins(z, (vid, t) => poserVin(vid, t.dataset.zone ? null : +t.dataset.k), (vid) => poserVin(vid, cur));
+    glisserRanges(K, R);
   };
   liste();
   const fi = $("#rg-f"); if (fi) fi.oninput = () => { R.filtre = fi.value; liste(); };
@@ -2013,6 +2029,21 @@ function retirerRg(bid, r) {
       toast(`${v?.domaine ?? "Bouteille"} retirée du casier : elle est de nouveau à ranger.`); vRanger();
     };
   });
+}
+/** Une bouteille déjà dans le casier se glisse vers une autre place libre du même casier. */
+function glisserRanges(K, R) {
+  const z = $("#rg-cas"); if (!z || K.r.type === "caisse") return;
+  glisserVins(z, async (bid, t) => {
+    const bt = S.d.bouteilles.find((x) => x.id === bid); if (!bt) return;
+    const v = S.d.vins.find((x) => x.id === bt.vin_id), avant = emplacementTxt(bt);
+    let p;
+    if (t.dataset.zone) p = { rangement_id: K.r.id, ligne: null, colonne: null, emplacement: null };
+    else { p = K.reserver(+t.dataset.k); if (!p) return toast("Cette place est déjà prise."); }
+    await q(sb.from(T("bouteilles")).update(p).eq("id", bt.id)); Object.assign(bt, p);
+    await journal("deplacement", v, 1, `Déplacée · ${avant} → ${emplacementTxt(bt)}`);
+    toast(`${v?.domaine ?? "Bouteille"} déplacée → ${t.dataset.zone ? nomRg(K.r) : (K.grille ? "" : "place ") + K.nomK(+t.dataset.k)}`);
+    if (!t.dataset.zone) R.pos = +t.dataset.k; R.sauts = []; vRanger();
+  }, null, "[data-b]", "b");
 }
 async function annulerRangement() {
   const R = S.rg, id = R?.hist.pop(); if (!id) return;
