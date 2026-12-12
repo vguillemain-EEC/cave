@@ -563,3 +563,5 @@ body:has(.rg-ghost){cursor:grabbing}
 .rgk-txt{font-size:4px}
 @media (max-width:900px){.rg-zone .rg-plan{order:-1}.rg-zone .rg-vins{max-height:46vh}}
 .demo-v{position:sticky;top:0;z-index:50;background:#7B1E3A;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
+.rgk-b[data-b]{cursor:pointer}
+.rgk-b[data-b]:hover>circle:last-of-type{stroke:#fff;stroke-opacity:1;stroke-width:.9}

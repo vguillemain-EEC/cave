@@ -1762,8 +1762,8 @@ function casierRg(r) {
   const cap = vrac ? 0 : g.slots.length * pr, libres = vrac ? 0 : g.slots.reduce((t, _, k) => t + (av.has(k) ? 0 : 1) + (pr > 1 && !ar.has(k) ? 1 : 0), 0);
   return { r, forme, w, h, g, pr, vrac, grille, av, ar, nb: bs.length, cap, libres, libre, reserver, nomK, suivant };
 }
-function bouteilleRg(u, x, y, R, v, i, arriere = false) {
-  return `<g class="rgk-b">${culBouteille(u, x, y, R, i, true, arriere)}<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${(R * 0.36).toFixed(2)}" style="fill:${COL[v?.couleur] || COL.autre}" stroke="#000" stroke-opacity=".45" stroke-width="${(R * 0.07).toFixed(2)}"${arriere ? ' opacity=".6"' : ""}/><title>${esc(v ? nomVin(v) : "?")}${arriere ? " (arrière)" : ""}</title></g>`;
+function bouteilleRg(u, x, y, R, v, i, arriere = false, bid = "") {
+  return `<g class="rgk-b"${bid ? ` data-b="${bid}"` : ""}>${culBouteille(u, x, y, R, i, true, arriere)}<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${(R * 0.36).toFixed(2)}" style="fill:${COL[v?.couleur] || COL.autre}" stroke="#000" stroke-opacity=".45" stroke-width="${(R * 0.07).toFixed(2)}"${arriere ? ' opacity=".6"' : ""}/><title>${esc(v ? nomVin(v) : "?")}${arriere ? " (arrière)" : ""}${bid ? " · toucher pour la retirer" : ""}</title></g>`;
 }
 /** Dessin du casier choisi : vrai bois, vraies lattes, bouteilles en place, places libres où déposer un vin. */
 function dessinRg(K, cur) {
@@ -1776,8 +1776,8 @@ function dessinRg(K, cur) {
   const ox = m + W / 2, oy = m + H / 2, X = (x) => ox + x * 100, Y = (y) => oy - y * 100;
   const R = grille ? Math.min((g.iw * 100) / (r.colonnes || 1), (g.ih * 100) / (r.lignes || 1)) * 0.42 : (g.slots[0]?.r ?? 0.039) * 100 * 0.95;
   let s = defsRendu(u) + `<rect width="${VW}" height="${VH}" rx="4" fill="url(#${u}mur)"/><rect x="${m}" y="${m}" width="${W}" height="${H}" fill="url(#${u}fd)"/>`;
-  for (const [k, b] of K.ar) { const sl = g.slots[k]; if (sl) s += bouteilleRg(u, X(sl.x) + R * 0.28, Y(sl.y) - R * 0.32, R, vinDe(b), k + 500, true); }
-  g.slots.forEach((sl, k) => { const b = K.av.get(k); s += b ? bouteilleRg(u, X(sl.x), Y(sl.y), R, vinDe(b), k) : vrac ? "" : culBouteille(u, X(sl.x), Y(sl.y), R, k, false); });
+  for (const [k, b] of K.ar) { const sl = g.slots[k]; if (sl) s += bouteilleRg(u, X(sl.x) + R * 0.28, Y(sl.y) - R * 0.32, R, vinDe(b), k + 500, true, b.id || ""); }
+  g.slots.forEach((sl, k) => { const b = K.av.get(k); s += b ? bouteilleRg(u, X(sl.x), Y(sl.y), R, vinDe(b), k, false, b.id || "") : vrac ? "" : culBouteille(u, X(sl.x), Y(sl.y), R, k, false); });
   for (const t of g.traits) {
     const L = Math.hypot(t.x2 - t.x1, t.y2 - t.y1) * 100, e = Math.max(0.9, t.e * 100), ang = (Math.atan2(-(t.y2 - t.y1), t.x2 - t.x1) * 180) / Math.PI;
     s += `<g transform="translate(${X(t.x1).toFixed(2)} ${Y(t.y1).toFixed(2)}) rotate(${ang.toFixed(2)})" filter="url(#${u}om)" pointer-events="none">${planche(u, 0, -e / 2, L, e, false, 0.3)}</g>`;
@@ -1790,7 +1790,7 @@ function dessinRg(K, cur) {
   }
   if (vrac && !K.nb) s += `<text x="${ox}" y="${oy}" text-anchor="middle" class="rgk-txt">Dépose les vins ici</text>`;
   if (vrac) s += `<rect x="${m}" y="${m}" width="${W}" height="${H}" class="rgk-zone" data-zone="1"><title>Déposer dans ${esc(nomRg(r))}</title></rect>`;
-  else g.slots.forEach((sl, k) => { if (K.libre(k)) s += `<circle cx="${X(sl.x).toFixed(2)}" cy="${Y(sl.y).toFixed(2)}" r="${(R * 1.04).toFixed(2)}" class="rgk-k${k === cur ? " cur" : ""}${K.av.has(k) ? " arr" : ""}" data-k="${k}"><title>${esc(K.nomK(k))}${K.av.has(k) ? " · arrière" : ""} · libre</title></circle>`; });
+  else g.slots.forEach((sl, k) => { const ar = K.av.has(k); if (K.libre(k)) s += `<circle cx="${(X(sl.x) + (ar ? R * 0.62 : 0)).toFixed(2)}" cy="${(Y(sl.y) - (ar ? R * 0.62 : 0)).toFixed(2)}" r="${(R * (ar ? 0.5 : 1.04)).toFixed(2)}" class="rgk-k${k === cur ? " cur" : ""}${K.av.has(k) ? " arr" : ""}" data-k="${k}"><title>${esc(K.nomK(k))}${K.av.has(k) ? " · arrière" : ""} · libre</title></circle>`; });
   return `<svg viewBox="0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}" class="rgk-svg" role="img" aria-label="${esc(nomRg(r))}">${s}</svg>`;
 }
 /** Vue d'ensemble : chaque mur de la cave, ses casiers à leur place, remplis de leurs bouteilles. Toucher un casier le choisit. */
@@ -1903,6 +1903,7 @@ function vRanger() {
     vRanger();
   };
   $("#rg-cas").onclick = (e) => {
+    const bb = e.target.closest("[data-b]"); if (bb) return retirerRg(bb.dataset.b, r);
     const t = e.target.closest("[data-k],[data-zone]"); if (!t) return;
     if (t.dataset.zone) return poser([{ k: null, p: { rangement_id: r.id, ligne: null, colonne: null, emplacement: null } }]);
     const k = +t.dataset.k, p = K.reserver(k); if (p) poser([{ k, p }]);
@@ -1968,7 +1969,7 @@ function vRangerCase() {
   };
   liste();
   const fi = $("#rg-f"); if (fi) fi.oninput = () => { R.filtre = fi.value; liste(); };
-  $("#rg-cas").onclick = (e) => { const t = e.target.closest("[data-k]"); if (t) { R.pos = +t.dataset.k; vRanger(); } };
+  $("#rg-cas").onclick = (e) => { const b = e.target.closest("[data-b]"); if (b) return retirerRg(b.dataset.b, r); const t = e.target.closest("[data-k]"); if (t) { R.pos = +t.dataset.k; vRanger(); } };
   if ($("#rg-vide")) $("#rg-vide").onclick = () => { R.pos = cur + 1; vRanger(); };
   brancherChoixRg(R, rgs);
   $("#rg-mode").onclick = () => { R.mode = "vin"; R.file = fileRanger(); R.i = 0; vRanger(); };
@@ -1977,6 +1978,21 @@ function vRangerCase() {
 function aRangerVins() {
   const m = new Map(); for (const b of S.d.bouteilles) if (b.statut === "en_cave" && !b.rangement_id) m.set(b.vin_id, (m.get(b.vin_id) || 0) + 1);
   return [...m].map(([id, n]) => ({ v: S.d.vins.find((x) => x.id === id), n })).filter((x) => x.v);
+}
+/** Toucher une bouteille déjà rangée : on peut la retirer du casier (elle revient dans la liste des vins à ranger). */
+function retirerRg(bid, r) {
+  const bt = S.d.bouteilles.find((x) => x.id === bid), v = bt && S.d.vins.find((x) => x.id === bt.vin_id); if (!bt) return;
+  modal(`<h2 style="margin:0 0 4px">${esc(v ? nomVin(v) : "Bouteille")}</h2><p class="muted" style="margin:0 0 14px">Rangée ici : ${esc(emplacementTxt(bt))}</p>
+    <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" value="non">Annuler</button><button class="btn primary" id="rg-retire" type="button">Retirer du casier</button></div>`, (m) => {
+    m.querySelector("#rg-retire").onclick = async () => {
+      closeModal();
+      const avant = emplacementTxt(bt), vide = { rangement_id: null, ligne: null, colonne: null, emplacement: null };
+      await q(sb.from(T("bouteilles")).update(vide).eq("id", bt.id)); Object.assign(bt, vide);
+      if (S.rg) { S.rg.hist = S.rg.hist.filter((id) => id !== bt.id); if (!S.rg.file.includes(bt.id)) S.rg.file.push(bt.id); }
+      await journal("deplacement", v, 1, `Retirée de ${nomRg(r)} · ${avant}`);
+      toast(`${v?.domaine ?? "Bouteille"} retirée du casier : elle est de nouveau à ranger.`); vRanger();
+    };
+  });
 }
 async function annulerRangement() {
   const R = S.rg, id = R?.hist.pop(); if (!id) return;
