@@ -1992,14 +1992,14 @@ function vRangerCase() {
     await q(sb.from(T("bouteilles")).update(p).eq("id", bt.id)); Object.assign(bt, p); R.hist.push(bt.id);
     await journal("deplacement", v, 1, `Rangement · ${emplacementTxt(bt)}`);
     toast(`${v?.domaine ?? "Vin"} → ${K.vrac ? nomRg(r) : (K.grille ? "" : "place ") + K.nomK(k)}`);
-    R.filtre = ""; R.sauts = []; if (!K.vrac) R.pos = k; vRanger();
+    R.sauts = []; if (!K.vrac) R.pos = k; vRanger(); // la recherche reste affichée jusqu'à une nouvelle recherche
   };
   const liste = () => {
     const z = $("#rg-vins"); if (!z) return;
     const f = normE(R.filtre);
     const vs = reste.filter(({ v }) => !f || normE([v.domaine, v.cuvee, v.millesime, v.appellation].join(" ")).includes(f))
       .sort((a, b) => (b.v.id === dernier) - (a.v.id === dernier) || String(a.v.domaine).localeCompare(b.v.domaine) || (a.v.millesime ?? 0) - (b.v.millesime ?? 0));
-    z.innerHTML = vs.map(({ v, n }) => `<button type="button" class="rg-v${v.id === dernier ? " dern" : ""}" data-v="${v.id}" title="Glisser sur une place, ou toucher"><img src="${esc(pic(v))}" alt=""><span><b>${esc(v.domaine)}</b><small>${esc([v.cuvee, v.millesime ?? "NM"].filter(Boolean).join(" · "))}</small></span><em>×${n}</em><i class="rg-poignee" aria-hidden="true">⠿</i></button>`).join("") || `<p class="muted">Aucun vin non rangé ne correspond.</p>`;
+    z.innerHTML = (!vs.length && f ? `<p class="muted" style="padding:10px">Plus aucun vin à ranger pour « ${esc(R.filtre)} ».</p>` : "") + vs.map(({ v, n }) => `<button type="button" class="rg-v${v.id === dernier ? " dern" : ""}" data-v="${v.id}" title="Glisser sur une place, ou toucher"><img src="${esc(pic(v))}" alt=""><span><b>${esc(v.domaine)}</b><small>${esc([v.cuvee, v.millesime ?? "NM"].filter(Boolean).join(" · "))}</small></span><em>×${n}</em><i class="rg-poignee" aria-hidden="true">⠿</i></button>`).join("") || `<p class="muted">Aucun vin non rangé ne correspond.</p>`;
     glisserVins(z, (vid, t) => poserVin(vid, t.dataset.zone ? null : +t.dataset.k), (vid) => poserVin(vid, cur));
     glisserRanges(K, R);
   };
