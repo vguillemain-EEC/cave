@@ -2294,7 +2294,7 @@ function bandeauConso() {
 /* ---------------- Première connexion : cave de démonstration, tutoriel, création de la cave ---------------- */
 async function entrerDemo() {
   try {
-    const d = await (await fetch(window.CAVE_DEMO ? "demo/demo.json?v=10" : "demo.json?v=26")).json();
+    const d = await (await fetch(window.CAVE_DEMO ? "demo/demo.json?v=11" : "demo.json?v=27")).json();
     if (window.CAVE_DEMO) d.bouteilles.slice(0, 22).forEach((b) => Object.assign(b, { rangement_id: null, ligne: null, colonne: null, emplacement: null }));
     S.vrai = S.d; S.d = d; S.demo = true; S.ui.cave = d.caves[0].id; S.ui.mode = "3d";
   } catch (e) { console.warn("démo indisponible", e); }
