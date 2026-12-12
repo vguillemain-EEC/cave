@@ -565,3 +565,8 @@ body:has(.rg-ghost){cursor:grabbing}
 .demo-v{position:sticky;top:0;z-index:50;background:#7B1E3A;color:#fff;padding:8px 14px;font-size:13px;text-align:center}
 .rgk-b[data-b]{cursor:pointer}
 .rgk-b[data-b]:hover>circle:last-of-type{stroke:#fff;stroke-opacity:1;stroke-width:.9}
+.emp-plan .rgk-wrap{margin-top:6px}
+.emp-plan .rgk-svg{max-height:52vh;margin:0 auto}
+.emp-plan-t{font-size:13px;color:var(--muted)}
+.emp-plan-t b{color:var(--ink,inherit)}
+.rgk-b[data-b]{cursor:grab}.rgk-b.drag{opacity:.35}

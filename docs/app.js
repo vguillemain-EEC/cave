@@ -69,7 +69,13 @@ async function charger() {
   };
   const res = await Promise.all(tabs.map(tout));
   res.forEach((r, i) => { if (r.error) throw r.error; S.d[tabs[i]] = r.data; });
+  trierRangements();
   await signerPhotos();
+}
+/** Casiers dans l'ordre de la cave (ordre choisi, puis nom : 1D, 2D… 10D), et non dans l'ordre de création. */
+function trierRangements() {
+  const ic = (id) => { const i = S.d.caves.findIndex((c) => c.id === id); return i < 0 ? 999 : i; };
+  S.d.rangements.sort((a, b) => ic(a.cave_id) - ic(b.cave_id) || (a.ordre ?? 1e6) - (b.ordre ?? 1e6) || String(a.nom).localeCompare(String(b.nom), "fr", { numeric: true }));
 }
 async function signerPhotos() {
   const chemins = [...new Set([...S.d.vins.map((v) => v.photo_principale), ...S.d.photos.map((p) => p.chemin)].filter(Boolean))].filter((c) => !S.urls[c]);
@@ -1387,7 +1393,9 @@ function vFiche() {
   }));
 }
 function choixEmplacement(prefix, avecAuto = false) {
-  const opts = S.d.rangements.map((r) => { const c = S.d.caves.find((x) => x.id === r.cave_id); return `<option value="${r.id}">${esc(c?.nom ?? "")} · ${esc(r.nom)}</option>`; }).join("");
+  trierRangements();
+  const caves = S.d.caves.filter((c) => S.d.rangements.some((r) => r.cave_id === c.id)), opt = (r) => `<option value="${r.id}">${esc(r.nom)}</option>`;
+  const opts = caves.length > 1 ? caves.map((c) => `<optgroup label="${esc(c.nom)}">${S.d.rangements.filter((r) => r.cave_id === c.id).map(opt).join("")}</optgroup>`).join("") : S.d.rangements.map(opt).join("");
   return `<label class="f">Rangement<select id="${prefix}r" class="emp-r" data-p="${prefix}" data-auto="${avecAuto ? 1 : ""}"><option value="">Non rangée</option>${opts}</select></label>
     <label class="f">Rangée<select id="${prefix}l" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
     <label class="f">Colonne<select id="${prefix}c" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>`;
@@ -1759,8 +1767,20 @@ function casierRg(r) {
   const reserver = (k) => { if (!libre(k)) return null; const arr = av.has(k), p = { rangement_id: r.id, ligne: Math.floor(k / C) + 1, colonne: (k % C) + 1, emplacement: arr ? ARR : null }; (arr ? ar : av).set(k, p); return p; };
   const nomK = (k) => { const sl = g.slots[k]; return grille && sl?.l ? `${labL(r, sl.l)}${r.libelle_lignes === "ABC" ? "" : " "}${labC(r, sl.c)}` : `n° ${k + 1}`; };
   const suivant = (k0 = 0) => { const n = g.slots.length; for (let i = 0; i < n; i++) { const k = (Math.max(0, k0) + i) % n; if (libre(k)) return k; } return null; };
+  // Rond jaune : la place libre juste à côté de la dernière (à droite d'abord, puis la plus proche), jamais une place au hasard.
+  const proche = (k0 = 0, sauf = []) => {
+    const o = g.slots[k0] ? g.slots[k0] : g.slots[0]; if (!o) return null;
+    if (g.slots[k0] && libre(k0) && !sauf.includes(k0)) return k0;
+    // Casier en grille : ordre de lecture (A1, A2… puis la rangée suivante)
+    if (grille) { const n = g.slots.length; for (let i = 1; i <= n; i++) { const k = (Math.max(0, k0) + i) % n; if (libre(k) && !sauf.includes(k)) return k; } return null; }
+    // Autres formes : la place libre la plus proche, sans passer de l'autre côté d'une planche
+    const coupe = (ax, ay, bx, by, t) => { const d = (px, py, qx, qy, rx, ry) => (qx - px) * (ry - py) - (qy - py) * (rx - px); return d(ax, ay, bx, by, t.x1, t.y1) * d(ax, ay, bx, by, t.x2, t.y2) < 0 && d(t.x1, t.y1, t.x2, t.y2, ax, ay) * d(t.x1, t.y1, t.x2, t.y2, bx, by) < 0; };
+    let best = null, bs = Infinity;
+    g.slots.forEach((sl, k) => { if (!libre(k) || sauf.includes(k)) return; const dx = sl.x - o.x, dy = sl.y - o.y; const mur = (g.traits || []).some((t) => coupe(o.x, o.y, sl.x, sl.y, t)) ? 10 : 0; const sc = mur + Math.hypot(dx, dy) + (dx < -1e-6 ? 0.3 * -dx : 0) + Math.abs(dy) * 0.15 + k * 1e-7; if (sc < bs) { bs = sc; best = k; } });
+    return best;
+  };
   const cap = vrac ? 0 : g.slots.length * pr, libres = vrac ? 0 : g.slots.reduce((t, _, k) => t + (av.has(k) ? 0 : 1) + (pr > 1 && !ar.has(k) ? 1 : 0), 0);
-  return { r, forme, w, h, g, pr, vrac, grille, av, ar, nb: bs.length, cap, libres, libre, reserver, nomK, suivant };
+  return { r, forme, w, h, g, pr, vrac, grille, av, ar, nb: bs.length, cap, libres, libre, reserver, nomK, suivant, proche };
 }
 function bouteilleRg(u, x, y, R, v, i, arriere = false, bid = "") {
   return `<g class="rgk-b"${bid ? ` data-b="${bid}"` : ""}>${culBouteille(u, x, y, R, i, true, arriere)}<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${(R * 0.36).toFixed(2)}" style="fill:${COL[v?.couleur] || COL.autre}" stroke="#000" stroke-opacity=".45" stroke-width="${(R * 0.07).toFixed(2)}"${arriere ? ' opacity=".6"' : ""}/><title>${esc(v ? nomVin(v) : "?")}${arriere ? " (arrière)" : ""}${bid ? " · toucher pour la retirer" : ""}</title></g>`;
@@ -1824,7 +1844,7 @@ function choixRg(r) {
 function brancherChoixRg(R, rgs) {
   const on = document.querySelector(".rgo-c.on"), bx = $("#rg-ens");
   if (on && bx) { const a = on.getBoundingClientRect(), c = bx.getBoundingClientRect(); bx.scrollLeft += a.left - c.left - (c.width - a.width) / 2; }
-  const ens = $("#rg-ens"); if (ens) ens.onclick = (e) => { const t = e.target.closest("[data-pick]"); if (t && t.dataset.pick !== R.rid) { R.rid = t.dataset.pick; R.pos = 0; vRanger(); } };
+  const ens = $("#rg-ens"); if (ens) ens.onclick = (e) => { const t = e.target.closest("[data-pick]"); if (t && t.dataset.pick !== R.rid) { R.rid = t.dataset.pick; R.pos = 0; R.sauts = []; vRanger(); } };
   const cv = $("#rg-caves"); if (cv) cv.onclick = (e) => { const t = e.target.closest("[data-cave]"); const r = t && rgs.find((x) => x.cave_id === t.dataset.cave); if (r && r.id !== R.rid) { R.rid = r.id; R.pos = 0; vRanger(); } };
 }
 /** Glisser un vin de la liste vers une place (souris : on glisse ; doigt : appui long puis glisser). Un simple toucher appelle onTap. */
@@ -1886,7 +1906,7 @@ function vRanger() {
     if ($("#rg-again")) $("#rg-again").onclick = () => { S.rg = { mode: "vin", file: fileRanger(), i: 0, pos: 0, hist: [], filtre: "" }; vRanger(); };
     return;
   }
-  const K = casierRg(r), sug = K.suivant(R.pos);
+  const K = casierRg(r), sug = K.proche(R.pos, R.sauts || []);
   const reste = memeVin.length - rangVin + 1;
   $("#view").innerHTML = head + `
     <section class="card rg-vin"><img class="rg-ph" src="${esc(pic(v))}" alt=""><div style="min-width:0"><div class="eyebrow">${memeVin.length > 1 ? `Bouteille ${rangVin} sur ${memeVin.length}` : "1 bouteille"}</div><h2 style="margin:2px 0">${esc(v.domaine)}</h2><div class="muted">${esc([v.cuvee, v.millesime ?? "NM", v.appellation].filter(Boolean).join(" · "))}</div>
@@ -1915,7 +1935,7 @@ function vRanger() {
   if ($("#rg-undo")) $("#rg-undo").onclick = annulerRangement;
   if ($("#rg-suite")) $("#rg-suite").onclick = () => {
     const out = []; let k = sug;
-    while (out.length < reste && k != null) { const p = K.reserver(k); if (p) out.push({ k, p }); k = K.suivant(k); }
+    while (out.length < reste && k != null) { const p = K.reserver(k); if (p) out.push({ k, p }); k = K.proche(k); }
     if (out.length) poser(out);
   };
 }
@@ -1927,7 +1947,7 @@ function vRangerCase() {
   if (!rgs.find((r) => r.id === R.rid)) { R.rid = rgs[0]?.id; R.pos = 0; }
   const r = rgs.find((x) => x.id === R.rid), K = casierRg(r);
   const reste = aRangerVins(), total = reste.reduce((t, x) => t + x.n, 0), faits = R.hist.length;
-  const cur = K.vrac ? null : K.suivant(R.pos);
+  const cur = K.vrac ? null : K.proche(R.pos, R.sauts || []);
   const head = `<div class="head"><div><div class="eyebrow">${faits} rangée${faits > 1 ? "s" : ""} · ${total} à ranger</div><h1>Ranger mes vins</h1></div><div class="row" style="gap:8px"><button class="btn" id="rg-mode">Vin par vin</button>${R.hist.length ? `<button class="btn" id="rg-undo">↶ Annuler le dernier</button>` : ""}<a class="btn" href="#vins">Terminer</a></div></div>
     <div class="rg-prog"><i style="width:${faits + total ? Math.round((100 * faits) / (faits + total)) : 100}%"></i></div>`;
   if (!total) {
@@ -1957,7 +1977,7 @@ function vRangerCase() {
     await q(sb.from(T("bouteilles")).update(p).eq("id", bt.id)); Object.assign(bt, p); R.hist.push(bt.id);
     await journal("deplacement", v, 1, `Rangement · ${emplacementTxt(bt)}`);
     toast(`${v?.domaine ?? "Vin"} → ${K.vrac ? nomRg(r) : (K.grille ? "" : "place ") + K.nomK(k)}`);
-    R.filtre = ""; if (!K.vrac) R.pos = k; vRanger();
+    R.filtre = ""; R.sauts = []; if (!K.vrac) R.pos = k; vRanger();
   };
   const liste = () => {
     const z = $("#rg-vins"); if (!z) return;
@@ -1969,8 +1989,8 @@ function vRangerCase() {
   };
   liste();
   const fi = $("#rg-f"); if (fi) fi.oninput = () => { R.filtre = fi.value; liste(); };
-  $("#rg-cas").onclick = (e) => { const b = e.target.closest("[data-b]"); if (b) return retirerRg(b.dataset.b, r); const t = e.target.closest("[data-k]"); if (t) { R.pos = +t.dataset.k; vRanger(); } };
-  if ($("#rg-vide")) $("#rg-vide").onclick = () => { R.pos = cur + 1; vRanger(); };
+  $("#rg-cas").onclick = (e) => { const b = e.target.closest("[data-b]"); if (b) return retirerRg(b.dataset.b, r); const t = e.target.closest("[data-k]"); if (t) { R.pos = +t.dataset.k; R.sauts = []; vRanger(); } };
+  if ($("#rg-vide")) $("#rg-vide").onclick = () => { R.sauts = [...(R.sauts || []), cur]; const n = K.proche(cur, R.sauts); if (n != null) R.pos = n; vRanger(); };
   brancherChoixRg(R, rgs);
   $("#rg-mode").onclick = () => { R.mode = "vin"; R.file = fileRanger(); R.i = 0; vRanger(); };
   if ($("#rg-undo")) $("#rg-undo").onclick = annulerRangement;
