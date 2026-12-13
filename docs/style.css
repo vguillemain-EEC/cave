@@ -573,3 +573,4 @@ body:has(.rg-ghost){cursor:grabbing}
 .emp-plan .rgk-k.sel{fill:rgba(231,43,120,.35);stroke:#E72B78;stroke-width:2.4;stroke-dasharray:none;opacity:1}
 .rgk-sel-n{fill:#fff;font-family:Inter,system-ui,sans-serif;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .rgt{width:100%;max-width:560px;border-collapse:collapse;margin:14px 0 4px;font-size:13px}.rgt th,.rgt td{padding:5px 10px;text-align:right;border-bottom:1px solid var(--line,#eee)}.rgt th:first-child{text-align:left;font-weight:500;color:var(--muted)}.rgt thead th{font-weight:600;color:var(--muted);font-size:12px}.rgt thead a{color:inherit}
+#camv{background:#111}#camv.flash{filter:brightness(2.2);transition:filter .18s}
