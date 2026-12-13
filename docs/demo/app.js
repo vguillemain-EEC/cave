@@ -236,7 +236,7 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || "dashboard";
   const [v, ...rest] = h.split("-"); S.view = v; S.arg = rest.join("-") || null;
   nav();
-  const V = { scan: S.demo ? () => { vDashboard(); etapeCreation(); } : vScan, dashboard: vDashboard, vins: vVins, vin: vFiche, ranger: vRanger, admin: () => (estAdmin() ? vAdmin() : vDashboard()), journal: vJournal, compte: vCompte, parrainez: () => { vCompte(); requestAnimationFrame(() => { const z = $("#parrain"); if (z) { z.scrollIntoView({ behavior: "smooth", block: "start" }); z.classList.add("flash"); $("#parnote")?.focus({ preventScroll: true }); } }); } }[S.view] || vDashboard;
+  const V = { scan: S.demo && !window.CAVE_DEMO ? () => { vDashboard(); etapeCreation(); } : vScan, dashboard: vDashboard, vins: vVins, vin: vFiche, ranger: vRanger, admin: () => (estAdmin() ? vAdmin() : vDashboard()), journal: vJournal, compte: vCompte, parrainez: () => { vCompte(); requestAnimationFrame(() => { const z = $("#parrain"); if (z) { z.scrollIntoView({ behavior: "smooth", block: "start" }); z.classList.add("flash"); $("#parnote")?.focus({ preventScroll: true }); } }); } }[S.view] || vDashboard;
   if (S.vue3d) { S.vue3d.dispose(); S.vue3d = null; }
   $("#view").innerHTML = ""; V(); window.scrollTo(0, 0);
   if (S.demo && !window.CAVE_DEMO) $("#view").insertAdjacentHTML("afterbegin", `<div class="banner demo-bar"><span><b>Cave de démonstration</b> · 25 vins pour découvrir l'appli</span><span class="row" style="gap:8px"><button class="btn sm" data-act="tuto">Revoir le tutoriel</button><button class="btn sm primary" data-act="creer">Créer ma cave</button></span></div>`);
@@ -1617,20 +1617,44 @@ function compresser(file, max = 1600) {
   });
 }
 const b64 = (blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.readAsDataURL(blob); });
+/** Appareil photo en direct dans l'écran Scan (caméra arrière). Repli : appareil photo du téléphone. */
+const CAM = { flux: null };
+function camArreter() { CAM.flux?.getTracks().forEach((t) => t.stop()); CAM.flux = null; }
+async function camDemarrer() {
+  const v = $("#camv"), txt = $("#camtxt"); if (!v) return;
+  const echec = (m) => { if (txt) txt.innerHTML = `<div style="font-family:var(--display);font-size:18px;font-weight:600">${m}</div><div style="opacity:.8;font-size:13px">Utilise le bouton « Appareil photo » ci-dessous.</div>`; $("#camfb")?.removeAttribute("hidden"); const s = $("#shoot"); if (s) s.hidden = true; };
+  if (!navigator.mediaDevices?.getUserMedia) return echec("Appareil photo non disponible ici");
+  try {
+    if (!CAM.flux || !CAM.flux.active) CAM.flux = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+    if (!document.body.contains(v)) return;
+    v.srcObject = CAM.flux; await v.play().catch(() => {}); if (txt) txt.remove();
+  } catch (e) { echec(e?.name === "NotAllowedError" ? "Accès à l'appareil photo refusé" : "Appareil photo non disponible ici"); }
+}
+window.addEventListener("hashchange", () => { if (!location.hash.startsWith("#scan")) camArreter(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) camArreter(); else if ($("#camv")) camDemarrer(); });
 function vScan() {
+  if (SCAN.res || SCAN.mode !== "etiquette") camArreter();
   $("#view").innerHTML = `<div class="head"><div><div class="eyebrow">Ajouter une bouteille</div><h1>Scan</h1></div><div class="seg" id="smode">${[["etiquette", "Étiquette"], ["codebarre", "Code-barres"], ["recherche", "Recherche"], ["saisie", "Saisie"]].map(([k, l]) => `<button data-m="${k}" aria-pressed="${SCAN.mode === k}">${l}</button>`).join("")}</div></div><div id="scz"></div>`;
   $("#smode").onclick = (e) => { const b = e.target.closest("button"); if (b) { SCAN = { mode: b.dataset.m, fichiers: [], res: null, base: {} }; vScan(); } };
   const z = $("#scz");
   if (SCAN.res || SCAN.mode === "saisie") return formulaireAjout(z);
   if (SCAN.mode === "etiquette") {
-    z.innerHTML = `<div class="grid"><section class="card c5"><div class="viewfinder" style="max-height:420px">${SCAN.fichiers[0] ? `<img src="${URL.createObjectURL(SCAN.fichiers[0])}" alt="" style="width:100%;height:100%;object-fit:cover">` : `<img src="img/scan-demo.jpg" alt="" class="vf-demo"><div class="vf-txt"><div style="font-family:var(--display);font-size:20px;font-weight:600">Photographie l'étiquette</div><div style="opacity:.8;font-size:13px">Face, puis contre-étiquette si possible</div></div>`}<span class="corner" style="top:16px;left:16px;border-right:0;border-bottom:0;border-radius:10px 0 0 0"></span><span class="corner" style="top:16px;right:16px;border-left:0;border-bottom:0;border-radius:0 10px 0 0"></span><span class="corner" style="bottom:16px;left:16px;border-right:0;border-top:0;border-radius:0 0 0 10px"></span><span class="corner" style="bottom:16px;right:16px;border-left:0;border-top:0;border-radius:0 0 10px 0"></span>${SCAN.fichiers.length ? "" : '<span class="scanline"></span>'}</div>
+    z.innerHTML = `<div class="grid"><section class="card c5"><div class="viewfinder" style="max-height:420px"><video id="camv" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover;display:block"></video><div class="vf-txt" id="camtxt"><div style="font-family:var(--display);font-size:20px;font-weight:600">Ouverture de l'appareil photo…</div><div style="opacity:.8;font-size:13px">Face, puis contre-étiquette si possible</div></div><span class="corner" style="top:16px;left:16px;border-right:0;border-bottom:0;border-radius:10px 0 0 0"></span><span class="corner" style="top:16px;right:16px;border-left:0;border-bottom:0;border-radius:0 10px 0 0"></span><span class="corner" style="bottom:16px;left:16px;border-right:0;border-top:0;border-radius:0 0 0 10px"></span><span class="corner" style="bottom:16px;right:16px;border-left:0;border-top:0;border-radius:0 0 10px 0"></span>${SCAN.fichiers.length ? "" : '<span class="scanline"></span>'}</div>
       <div class="preview">${SCAN.fichiers.map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("")}</div>
-      <div class="row" style="justify-content:center"><label class="btn primary" style="cursor:pointer">Prendre une photo<input type="file" accept="image/*" capture="environment" id="cam" hidden></label><label class="btn" style="cursor:pointer">Galerie<input type="file" accept="image/*" multiple id="gal" hidden></label></div></section>
+      <div class="row" style="justify-content:center"><button class="btn primary" id="shoot" type="button" ${SCAN.fichiers.length >= 4 ? "disabled" : ""}>${SCAN.fichiers.length >= 4 ? "4 photos maximum" : SCAN.fichiers.length ? "Photo suivante" : "Prendre la photo"}</button><label class="btn" style="cursor:pointer" id="camfb" hidden>Appareil photo<input type="file" accept="image/*" capture="environment" id="cam" hidden></label><label class="btn" style="cursor:pointer">Galerie<input type="file" accept="image/*" multiple id="gal" hidden></label></div></section>
       <section class="card c7"><h2>Lecture automatique</h2><p class="muted" style="margin:0">Ajoute jusqu'à 4 photos (étiquette, contre-étiquette, capsule). Les informations lues sont comparées avec les sources en ligne, et toutes les photos sont conservées.</p>
       <div class="row"><button class="btn primary" id="go" ${SCAN.fichiers.length ? "" : "disabled"}>Analyser ${SCAN.fichiers.length ? `${SCAN.fichiers.length} photo${SCAN.fichiers.length > 1 ? "s" : ""}` : ""}</button>${SCAN.fichiers.length ? `<button class="btn" id="raz">Recommencer</button>` : ""}</div><div id="etat"></div></section></div>`;
     const add = (e) => { SCAN.fichiers = [...SCAN.fichiers, ...e.target.files].slice(0, 4); vScan(); };
     $("#cam").onchange = add; $("#gal").onchange = add;
     if ($("#raz")) $("#raz").onclick = () => { SCAN.fichiers = []; vScan(); };
+    camDemarrer();
+    $("#shoot").onclick = async () => {
+      const v = $("#camv"); if (!CAM.flux || !v?.videoWidth) return $("#cam").click();
+      const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext("2d").drawImage(v, 0, 0);
+      const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.9)); if (!b) return;
+      v.classList.add("flash"); setTimeout(() => v.classList.remove("flash"), 180);
+      SCAN.fichiers = [...SCAN.fichiers, new File([b], `etiquette-${SCAN.fichiers.length + 1}.jpg`, { type: "image/jpeg" })].slice(0, 4); vScan();
+    };
     $("#go").onclick = analyser;
   } else if (SCAN.mode === "codebarre") {
     z.innerHTML = `<section class="card"><h2>Code-barres</h2><p class="muted" style="margin:0">Photographie le code-barres ou tape-le. Les vins sont peu référencés par code-barres : le scan d'étiquette reste plus fiable.</p>
