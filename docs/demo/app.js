@@ -794,13 +794,14 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=31"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=32"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
   S.vue3d = mod.monter($("#s3d"), {
     cave: { ...cave, plan: cave.plan || PLAN_DEF }, rangements: rgs.map((r, i) => (r.mur ? r : { ...r, mur: "N", plan_col: i % 5, plan_niv: Math.floor(i / 5) })),
     bouteilles: S.d.bouteilles, vins: S.d.vins, sombre: matchMedia("(prefers-color-scheme: dark)").matches,
+    photo: (v) => (v?.photo_principale && S.urls[v.photo_principale]) || null,
     onModule: (r) => { chip(r.id); $("#carte3d").innerHTML = ""; $("#s3dret").hidden = false; },
     onBottle: (b, v) => carte3d(b, v),
   });

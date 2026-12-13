@@ -1,6 +1,7 @@
 // Vue 3D de la cave : pièce, casiers modulaires en pin, bouteilles à leur place.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=30";
 
 const CAPS = { rouge: 0x7b1e3a, blanc: 0xe8d9a8, rose: 0xe59aa6, effervescent: 0xd9b45a, liquoreux: 0xc98a2b, autre: 0x8a8f99 };
@@ -11,6 +12,52 @@ function texture(url, rx, ry) {
   const t = new THREE.TextureLoader().load(url);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
+}
+// Bouteille bordelaise 75 cl (profil tourné) : fond creusé, corps, épaules, goulot. Axe le long de Z, goulot vers +Z.
+function profilBouteille() {
+  const P = [[0, -0.086], [0.009, -0.09], [0.022, -0.097], [0.031, -0.1], [0.0355, -0.0985], [0.0372, -0.094], [0.0374, -0.085], [0.0374, 0.083], [0.0362, 0.095], [0.031, 0.108], [0.022, 0.12], [0.0158, 0.13], [0.0143, 0.142], [0.0141, 0.176], [0.0152, 0.18], [0.0152, 0.188], [0, 0.19]];
+  const g = new THREE.LatheGeometry(P.map(([r, y]) => new THREE.Vector2(r, y)), 20); g.rotateX(Math.PI / 2); return g;
+}
+// Étiquette dessinée quand il n'y a pas de photo : papier crème, filets, typographie de château
+function etiquetteDessinee(v) {
+  const c = document.createElement("canvas"); c.width = 640; c.height = 512; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, "#f6efdf"); gr.addColorStop(1, "#e9dfc8"); g.fillStyle = gr; g.fillRect(0, 0, 640, 512);
+  for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(120,90,50,${Math.random() * 0.05})`; g.fillRect(Math.random() * 640, Math.random() * 512, 1.5, 1.5); }
+  g.strokeStyle = "#8a6a3a"; g.lineWidth = 3; g.strokeRect(26, 26, 588, 460); g.lineWidth = 1; g.strokeRect(36, 36, 568, 440);
+  g.fillStyle = "#2b1d12"; g.textAlign = "center"; g.textBaseline = "middle";
+  const ligne = (t, y, taille, style = "") => { if (!t) return; let s = taille; do { g.font = `${style} ${s}px Georgia, "Times New Roman", serif`; s -= 2; } while (g.measureText(t).width > 540 && s > 14); g.fillText(t, 320, y); };
+  ligne(String(v?.domaine || "Grand vin").toUpperCase(), 150, 46, "bold");
+  ligne(v?.cuvee || "", 210, 30, "italic");
+  g.fillStyle = "#7b1e3a"; ligne(String(v?.millesime ?? ""), 300, 72, "bold");
+  g.fillStyle = "#4a3a28"; ligne(v?.appellation ? `${v.appellation}` : "", 380, 26, "italic");
+  ligne([v?.region, v?.pays].filter(Boolean).join(" · "), 425, 20);
+  return c;
+}
+// Photo prise à la main : recadrée au centre (là où est l'étiquette), contraste et couleurs ravivés, bords adoucis
+function etiquettePhoto(url) {
+  return new Promise((ok, ko) => {
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => {
+      try {
+        const c = document.createElement("canvas"); c.width = 640; c.height = 512; const g = c.getContext("2d");
+        const ar = 640 / 512, w0 = im.naturalWidth, h0 = im.naturalHeight;
+        let cw = w0 * 0.86, ch = cw / ar; if (ch > h0 * 0.86) { ch = h0 * 0.86; cw = ch * ar; }
+        g.drawImage(im, (w0 - cw) / 2, (h0 - ch) / 2, cw, ch, 0, 0, 640, 512);
+        const d = g.getImageData(0, 0, 640, 512), p = d.data; let som = 0;
+        for (let i = 0; i < p.length; i += 4) som += p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11;
+        const moy = som / (p.length / 4), gain = Math.min(1.35, Math.max(0.9, 128 / Math.max(40, moy)));
+        for (let i = 0; i < p.length; i += 4) {
+          let r = p[i] * gain, v = p[i + 1] * gain, b = p[i + 2] * gain; const l = r * 0.3 + v * 0.59 + b * 0.11;
+          r = l + (r - l) * 1.12; v = l + (v - l) * 1.12; b = l + (b - l) * 1.12; // couleurs
+          p[i] = (r - 128) * 1.1 + 128; p[i + 1] = (v - 128) * 1.1 + 128; p[i + 2] = (b - 128) * 1.1 + 128; // contraste
+        }
+        g.putImageData(d, 0, 0);
+        const vg = g.createRadialGradient(320, 256, 180, 320, 256, 420); vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(40,25,10,0.28)"); g.fillStyle = vg; g.fillRect(0, 0, 640, 512);
+        ok(c);
+      } catch (e) { ko(e); }
+    };
+    im.onerror = ko; im.src = url;
+  });
 }
 function etiquette(txt) {
   const c = document.createElement("canvas"); c.width = 128; c.height = 64;
@@ -87,7 +134,7 @@ function fresque(url, w, h, onTeinte) {
 export { disposition };
 
 export function monter(container, ctx) {
-  const { cave, rangements, bouteilles, vins, onBottle, onModule, sombre } = ctx;
+  const { cave, rangements, bouteilles, vins, onBottle, onModule, sombre, photo } = ctx;
   const plan = cave.plan || { largeur: 3, longueur: 4, hauteur: 2.4, module: 0.5 };
   const W = plan.largeur, L = plan.longueur, H = plan.hauteur || 2.4;
   const style = plan.style || "piece", armoire = style === "armoire";
@@ -288,13 +335,16 @@ export function monter(container, ctx) {
     it.castShadow = true; it.receiveShadow = true; scene.add(it);
   }
 
-  const corps = new THREE.CylinderGeometry(0.037, 0.037, 0.2, 18); corps.rotateX(Math.PI / 2);
-  const col = new THREE.CylinderGeometry(0.014, 0.03, 0.08, 14); col.rotateX(Math.PI / 2); col.translate(0, 0, 0.14);
-  const caps = new THREE.CylinderGeometry(0.0155, 0.0155, 0.045, 14); caps.rotateX(Math.PI / 2); caps.translate(0, 0, 0.19);
+  // Reflets : une pièce lumineuse virtuelle se reflète dans le verre et la capsule
+  const pmrem = new THREE.PMREMGenerator(renderer), envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose();
+  const corps = profilBouteille();
+  const col = new THREE.CylinderGeometry(0.03755, 0.03755, 0.085, 20, 1, true, Math.PI * 0.35, Math.PI * 1.3); col.rotateX(Math.PI / 2); col.translate(0, 0, -0.012); // bande d'étiquette
+  const caps = new THREE.CylinderGeometry(0.0159, 0.0161, 0.046, 16); caps.rotateX(Math.PI / 2); caps.translate(0, 0, 0.19);
   const n = lieux.length;
-  const iCorps = new THREE.InstancedMesh(corps, new THREE.MeshPhysicalMaterial({ roughness: 0.15, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.1 }), n);
-  const iCol = new THREE.InstancedMesh(col, new THREE.MeshPhysicalMaterial({ roughness: 0.15, metalness: 0.1, clearcoat: 1 }), n);
-  const iCaps = new THREE.InstancedMesh(caps, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.4 }), n);
+  const matVerre = new THREE.MeshPhysicalMaterial({ roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, specularIntensity: 1, ior: 1.5, envMap: envTex, envMapIntensity: 1.4 });
+  const iCorps = new THREE.InstancedMesh(corps, matVerre, n);
+  const iCol = new THREE.InstancedMesh(col, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide }), n);
+  const iCaps = new THREE.InstancedMesh(caps, new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.75, envMap: envTex, envMapIntensity: 1.1 }), n);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), un = new THREE.Vector3(1, 1, 1), c3 = new THREE.Color();
   lieux.forEach((p, i) => {
     e.set(0, p.rot, 0); q.setFromEuler(e); // goulot et capsule vers l'avant du casier
@@ -310,7 +360,7 @@ export function monter(container, ctx) {
     if (mode !== "urgence") return [VERRE[k] ?? VERRE.autre, CAPS[k] ?? CAPS.autre];
     const u = URGENCE[urgence(p.vin)]; return [u, u];
   };
-  function peindre(i, f = 1) { const [v, c] = teinte(i); iCorps.setColorAt(i, c3.setHex(v).multiplyScalar(f)); iCol.setColorAt(i, c3); iCaps.setColorAt(i, c3.setHex(c).multiplyScalar(f)); }
+  function peindre(i, f = 1) { const [v, c] = teinte(i); iCorps.setColorAt(i, c3.setHex(v).multiplyScalar(f)); iCol.setColorAt(i, c3.setHex(0xeee5d0).multiplyScalar(f * (mode === "urgence" || filtreCoul ? 0.6 : 1))); iCaps.setColorAt(i, c3.setHex(c).multiplyScalar(f)); }
   function toutPeindre() { lieux.forEach((_, i) => peindre(i)); [iCorps, iCol, iCaps].forEach((im) => im.instanceColor && (im.instanceColor.needsUpdate = true)); }
   toutPeindre();
   [iCorps, iCol, iCaps].forEach((im) => { im.castShadow = true; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; scene.add(im); });
@@ -324,13 +374,41 @@ export function monter(container, ctx) {
     const p = lieux[i]; const avant = AV.clone().applyQuaternion(p.q);
     const pos = p.base.clone().add(avant.multiplyScalar(0.34 * k)).add(new THREE.Vector3(0, 0.06 * k, 0));
     const qq = p.q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axeX, -0.35 * k));
-    m4.compose(pos, qq, p.sc || un); [iCorps, iCol, iCaps].forEach((im) => { im.setMatrixAt(i, m4); im.instanceMatrix.needsUpdate = true; });
+    m4.compose(pos, qq, p.sc || un);
+    if (heros && heros.i === i) { heros.g.position.copy(pos); heros.g.quaternion.copy(qq); heros.g.scale.copy(p.sc || un); m4.compose(pos, qq, zero); }
+    [iCorps, iCol, iCaps].forEach((im) => { im.setMatrixAt(i, m4); im.instanceMatrix.needsUpdate = true; });
   }
+  // Bouteille sortie : une vraie bouteille, avec la photo de son étiquette enroulée sur le verre
+  const zero = new THREE.Vector3(0, 0, 0), cacheEtq = new Map();
+  let heros = null;
+  function texEtiquette(v) {
+    if (cacheEtq.has(v?.id)) return cacheEtq.get(v?.id);
+    const cv = etiquetteDessinee(v), t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const url = photo?.(v);
+    if (url) etiquettePhoto(url).then((c) => { t.image = c; t.needsUpdate = true; }).catch(() => {});
+    cacheEtq.set(v?.id, t); return t;
+  }
+  function creerHeros(i) {
+    oterHeros();
+    const p = lieux[i], [v, c] = teinte(i), g = new THREE.Group();
+    const verre = new THREE.Mesh(corps, matVerre.clone()); verre.material.color.setHex(v); verre.castShadow = true;
+    const capsule = new THREE.Mesh(caps, iCaps.material.clone()); capsule.material.color.setHex(c);
+    const etq = new THREE.Mesh(new THREE.CylinderGeometry(0.0377, 0.0377, 0.088, 48, 1, true, -1.25, 2.5), new THREE.MeshStandardMaterial({ map: texEtiquette(p.vin), roughness: 0.75, side: THREE.FrontSide }));
+    etq.geometry.rotateX(Math.PI / 2); etq.geometry.translate(0, 0, -0.012);
+    const pivot = new THREE.Group(); pivot.add(etq);
+    g.add(verre, capsule, pivot); scene.add(g);
+    heros = { i, g, pivot };
+  }
+  function oterHeros() {
+    if (!heros) return; const h = heros; heros = null; scene.remove(h.g);
+    h.g.traverse((o) => { if (o.isMesh) { o.material.dispose(); if (o.geometry !== corps && o.geometry !== caps) o.geometry.dispose(); } });
+  }
+  const camLocal = new THREE.Vector3();
   const etat = (i) => anims.get(i)?.k ?? 0;
   function animer(i, vers) { anims.set(i, { de: etat(i), a: vers, s: performance.now(), k: etat(i) }); }
   function sortir(i, d = 0.42) {
     if (sortie != null && sortie !== i) animer(sortie, 0);
-    sortie = i; animer(i, 1); objectif(50);
+    sortie = i; creerHeros(i); animer(i, 1); objectif(50);
     const p = lieux[i], avant = AV.clone().applyQuaternion(p.q);
     const bout = p.base.clone().add(avant.clone().multiplyScalar(0.34)).add(new THREE.Vector3(0, 0.06, 0));
     const cote = new THREE.Vector3(-avant.z, 0, avant.x);
@@ -460,8 +538,10 @@ export function monter(container, ctx) {
     if (anneaux.children.length) { const s = 1 + 0.18 * Math.sin(performance.now() / 220); anneaux.children.forEach((a) => a.scale.setScalar(s)); }
     for (const [i, a] of anims) {
       const t = Math.min(1, (performance.now() - a.s) / 450); a.k = a.de + (a.a - a.de) * ease(t); poser(i, a.k);
-      if (t >= 1 && a.a === 0) anims.delete(i);
+      if (t >= 1 && a.a === 0) { anims.delete(i); if (heros?.i === i) { oterHeros(); poser(i, 0); } }
     }
+    // l'étiquette tourne toujours vers celui qui regarde
+    if (heros) { camLocal.copy(cam.position); heros.g.worldToLocal(camLocal); heros.pivot.rotation.z = Math.atan2(camLocal.y, camLocal.x) + Math.PI / 2; }
     ctl.update();
     // la caméra reste dans l'allée : jamais dans un mur ni dans un casier ; si elle bute, le pivot suit
     if (!vol) {
