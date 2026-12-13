@@ -462,6 +462,21 @@ function brancherAccord() {
   f.onsubmit = (e) => { e.preventDefault(); chercherAccord($("#acq").value); };
   document.querySelectorAll("[data-plat]").forEach((b) => (b.onclick = () => chercherAccord(b.dataset.plat)));
 }
+/** Valeur, variation, bouteilles et références : rangées dans un casier ou non rangées. */
+function tableauRanges() {
+  const bs = S.d.bouteilles.filter((b) => b.statut === "en_cave"), vin = (id) => S.d.vins.find((x) => x.id === id);
+  const calc = (ok) => {
+    const l = bs.filter((b) => !!b.rangement_id === ok); let val = 0, achat = 0;
+    l.forEach((b) => { const v = vin(b.vin_id); if (!v) return; val += valU(v) ?? 0; achat += v.prix_achat ?? valU(v) ?? 0; });
+    return { n: l.length, refs: new Set(l.map((b) => b.vin_id)).size, val, gain: val - achat, pct: achat ? (val - achat) / achat * 100 : null };
+  };
+  const R = calc(true), N = calc(false);
+  if (!N.n) return "";
+  const var_ = (x) => `<span class="num ${x.gain >= 0 ? "up" : "down"}">${x.gain >= 0 ? "+" : ""}${eur(x.gain)}${x.pct != null ? ` · ${x.gain >= 0 ? "+" : ""}${x.pct.toFixed(0)} %` : ""}</span>`;
+  const lig = (t, f) => `<tr><th>${t}</th><td>${f(R)}</td><td>${f(N)}</td></tr>`;
+  return `<table class="rgt"><thead><tr><th></th><th>Rangées</th><th><a href="#ranger">Non rangées</a></th></tr></thead><tbody>
+    ${lig("Valeur", (x) => `<b class="num">${eur(x.val)}</b>`)}${lig("Variation", var_)}${lig("Bouteilles", (x) => `<span class="num">${x.n}</span>`)}${lig("Références", (x) => `<span class="num">${x.refs}</span>`)}</tbody></table>`;
+}
 function vDashboard() {
   const vins = vinsEnCave(); const btl = vins.reduce((s, v) => s + qte(v.id), 0);
   const val = vins.reduce((s, v) => s + qte(v.id) * (valU(v) ?? 0), 0), achat = vins.reduce((s, v) => s + qte(v.id) * (v.prix_achat ?? valU(v) ?? 0), 0), gain = val - achat;
@@ -486,6 +501,7 @@ function vDashboard() {
       <div class="row" style="gap:28px;align-items:flex-end"><div><div class="big">${eur(val)}</div><div class="muted">Valeur de marché estimée</div>${(() => { const n = vins.filter((v) => qte(v.id) && valU(v) == null).length; return n ? `<a href="#vins" class="sans-cote">${n} vin${n > 1 ? "s" : ""} sans cote, non compté${n > 1 ? "s" : ""}</a>` : ""; })()}</div>
       <div><div class="num ${gain >= 0 ? "up" : "down"}" style="font-size:18px;font-weight:600">${gain >= 0 ? "+" : ""}${eur(gain)}</div><div class="muted">${achat ? `${gain >= 0 ? "+" : ""}${((gain / achat) * 100).toFixed(0)} % vs achat (${eur(achat)})` : "Prix d'achat non renseignés"}</div></div>
       <div><div class="num" style="font-size:18px;font-weight:600">${btl}</div><div class="muted">bouteilles · ${vins.length} références</div></div></div>
+      ${tableauRanges()}
       ${courbe(serieValeur(per))}
       <div class="src">Sources : <span class="s">wineapi.io</span><span class="s">cotes saisies</span><span class="s">prix d'achat</span>${derniereMaj ? `<span>· dernière mise à jour ${dfr(derniereMaj)}</span>` : ""}<button class="link" id="reval" style="margin-left:auto">Tout réévaluer</button></div></section>
     <section class="card c4"><h2>À boire maintenant</h2><div class="muted">${ready.length ? `${ready.length} vin${ready.length > 1 ? "s sont" : " est"} dans sa fenêtre d'apogée.` : "Aucun vin n'est à son apogée pour l'instant."}</div>
@@ -1392,11 +1408,14 @@ function vFiche() {
     voir3d(v.id, el.dataset.voir3d);
   }));
 }
-function choixEmplacement(prefix, avecAuto = false) {
+/** Places choisies sur le dessin du casier, par formulaire (plusieurs bouteilles = plusieurs ronds rouges). */
+const EMP_SEL = {};
+function choixEmplacement(prefix, avecAuto = false, qSel = "") {
+  delete EMP_SEL[prefix];
   trierRangements();
   const caves = S.d.caves.filter((c) => S.d.rangements.some((r) => r.cave_id === c.id)), opt = (r) => `<option value="${r.id}">${esc(r.nom)}</option>`;
   const opts = caves.length > 1 ? caves.map((c) => `<optgroup label="${esc(c.nom)}">${S.d.rangements.filter((r) => r.cave_id === c.id).map(opt).join("")}</optgroup>`).join("") : S.d.rangements.map(opt).join("");
-  return `<label class="f">Rangement<select id="${prefix}r" class="emp-r" data-p="${prefix}" data-auto="${avecAuto ? 1 : ""}"><option value="">Non rangée</option>${opts}</select></label>
+  return `<label class="f">Rangement<select id="${prefix}r" class="emp-r" data-p="${prefix}" data-auto="${avecAuto ? 1 : ""}" data-q="${qSel}"><option value="">Non rangée</option>${opts}</select></label>
     <label class="f">Rangée<select id="${prefix}l" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
     <label class="f">Colonne<select id="${prefix}c" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
     <div class="f wide emp-plan" id="${prefix}plan" hidden></div>`;
@@ -1405,6 +1424,7 @@ document.addEventListener("change", (e) => {
   const sel = e.target.closest?.(".emp-r"); if (!sel) return;
   const p = sel.dataset.p, r = S.d.rangements.find((x) => x.id === sel.value), vide = `<option value="">${sel.dataset.auto ? "Auto" : "—"}</option>`;
   const L = $(`#${p}l`), C = $(`#${p}c`);
+  delete EMP_SEL[p];
   if (!r || ["caisse", "vrac"].includes(r.type)) { L.innerHTML = C.innerHTML = vide; L.disabled = C.disabled = true; const P = $(`#${p}plan`); if (P) { P.hidden = true; P.innerHTML = ""; } return; }
   const occ = new Set(S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id).map(cleB)), pr = profRg(r);
   const pleine = (l, c) => [1, 2].slice(0, pr).every((d) => occ.has(`${l}|${c}|${d}`));
@@ -1413,16 +1433,39 @@ document.addEventListener("change", (e) => {
   L.disabled = C.disabled = false; majC();
   // Le vrai casier s'affiche : on touche la place voulue, la rangée et la colonne se remplissent.
   const P = $(`#${p}plan`), NC = r.colonnes || 6, kSel = () => (+L.value && +C.value ? (+L.value - 1) * NC + (+C.value - 1) : -1);
-  const dessiner = () => {
-    if (!P) return; const K = casierRg(r), k = kSel();
-    P.hidden = false;
-    P.innerHTML = `<div class="emp-plan-t">${k >= 0 ? `Place choisie : <b>${esc(K.nomK(k))}</b>` : "Touche une place libre dans le casier"}</div><div class="rgk-wrap">${dessinRg(K, k)}</div>`;
+  const Q = sel.dataset.q ? $(sel.dataset.q) : null, nb = () => Math.max(1, Math.min(200, +(Q?.value) || 1));
+  // Plusieurs bouteilles : on présélectionne les places (ronds rouges numérotés), chacune modifiable.
+  const completer = (depart) => {
+    const K = casierRg(r), choix = (EMP_SEL[p] || []).filter((k) => K.libre(k)).slice(0, nb());
+    choix.forEach((k) => K.reserver(k));
+    let k = choix.length ? choix[choix.length - 1] : (depart ?? 0);
+    while (choix.length < nb()) { k = K.proche(k); if (k == null) break; K.reserver(k); choix.push(k); }
+    EMP_SEL[p] = choix;
   };
-  L.onchange = () => { majC(); dessiner(); }; C.onchange = dessiner;
+  const dessiner = () => {
+    if (!P) return; const K = casierRg(r);
+    P.hidden = false;
+    if (!Q) { const k = kSel(); P.innerHTML = `<div class="emp-plan-t">${k >= 0 ? `Place choisie : <b>${esc(K.nomK(k))}</b>` : "Touche une place libre dans le casier"}</div><div class="rgk-wrap">${dessinRg(K, k)}</div>`; return; }
+    const choix = EMP_SEL[p] || [], n = nb(), manque = n - choix.length;
+    P.innerHTML = `<div class="emp-plan-t">${choix.length ? `${choix.length > 1 ? `${choix.length} places choisies` : "Place choisie"} : <b>${choix.map((k) => esc(K.nomK(k))).join(", ")}</b>` : "Aucune place choisie"}${manque > 0 ? ` · <span style="color:var(--rose,#E72B78)">${manque} à placer : touche une place libre</span>` : ""}<br><small>Touche un rond rouge pour l'enlever, puis une place libre pour la mettre ailleurs.</small></div><div class="rgk-wrap">${dessinRg(K, null)}</div>`;
+    const svg = P.querySelector("svg"); if (!svg) return;
+    choix.forEach((k, i) => {
+      const c = svg.querySelector(`circle[data-k="${k}"]`); if (!c) return; c.classList.add("sel");
+      const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      t.setAttribute("x", c.getAttribute("cx")); t.setAttribute("y", c.getAttribute("cy")); t.setAttribute("class", "rgk-sel-n"); t.style.fontSize = (+c.getAttribute("r") * 0.95).toFixed(2) + "px"; t.textContent = String(i + 1); c.after(t);
+    });
+  };
+  L.onchange = () => { majC(); if (Q) { EMP_SEL[p] = []; completer(kSel() >= 0 ? kSel() : 0); } dessiner(); };
+  C.onchange = () => { if (Q && kSel() >= 0) { EMP_SEL[p] = []; completer(kSel()); } dessiner(); };
+  if (Q) Q.oninput = () => { completer(); dessiner(); };
   if (P) P.onclick = (ev) => {
     const t = ev.target.closest("[data-k]"); if (!t) return; const k = +t.dataset.k;
-    L.value = String(Math.floor(k / NC) + 1); majC(); C.value = String((k % NC) + 1); dessiner();
+    if (!Q) { L.value = String(Math.floor(k / NC) + 1); majC(); C.value = String((k % NC) + 1); dessiner(); return; }
+    const choix = EMP_SEL[p] || (EMP_SEL[p] = []), i = choix.indexOf(k);
+    if (i >= 0) choix.splice(i, 1); else if (choix.length < nb()) choix.push(k); else choix[choix.length - 1] = k;
+    dessiner();
   };
+  if (Q) completer(0);
   dessiner();
 });
 function placesLibres(rid, n, l0, c0) {
@@ -1437,11 +1480,23 @@ function placesLibres(rid, n, l0, c0) {
   while (res.length < n) res.push({});
   return res;
 }
+/** Places à enregistrer : celles touchées sur le casier, sinon le remplissage automatique. */
+function placesChoisies(p, n) {
+  const rid = $(`#${p}r`)?.value, r = S.d.rangements.find((x) => x.id === rid), choix = EMP_SEL[p];
+  if (r && choix?.length && !["caisse", "vrac"].includes(r.type)) {
+    const K = casierRg(r), res = choix.map((k) => K.reserver(k)).filter(Boolean);
+    let k = choix[choix.length - 1];
+    while (res.length < n) { k = K.proche(k); if (k == null) break; res.push(K.reserver(k)); }
+    while (res.length < n) res.push({});
+    return res.slice(0, n);
+  }
+  return placesLibres(rid, n, +$(`#${p}l`)?.value || 0, +$(`#${p}c`)?.value || 0);
+}
 function ajouterBouteilles(v) {
-  modal(`<h2>Ajouter des bouteilles</h2><div class="form"><label class="f">Quantité<input id="aq" type="number" min="1" value="1"></label><label class="f">Prix unitaire (€)<input id="ap" type="number" step="0.01" value="${v.prix_achat ?? ""}"></label><label class="f">Fournisseur<input id="af" value="${esc(v.fournisseur ?? "")}"></label>${choixEmplacement("a", true)}</div>
+  modal(`<h2>Ajouter des bouteilles</h2><div class="form"><label class="f">Quantité<input id="aq" type="number" min="1" value="1"></label><label class="f">Prix unitaire (€)<input id="ap" type="number" step="0.01" value="${v.prix_achat ?? ""}"></label><label class="f">Fournisseur<input id="af" value="${esc(v.fournisseur ?? "")}"></label>${choixEmplacement("a", true, "#aq")}</div>
     <div class="dlg-foot"><button class="btn" value="x" formnovalidate>Annuler</button><button class="btn primary" id="ok" type="button">Ajouter</button></div>`, () => {
     $("#ok").onclick = async () => {
-      const n = Math.max(1, +$("#aq").value || 1); const places = placesLibres($("#ar").value, n, +$("#al").value || 0, +$("#ac").value || 0);
+      const n = Math.max(1, +$("#aq").value || 1); const places = placesChoisies("a", n);
       await q(sb.from(T("bouteilles")).insert(places.map((p) => ({ vin_id: v.id, ...p }))));
       await journal("entree", v, n, `Ajout de ${n} bouteille${n > 1 ? "s" : ""}${$("#af").value ? " · " + $("#af").value : ""}${$("#ap").value ? " · " + $("#ap").value + " € / btl" : ""}`, $("#ap").value ? +$("#ap").value * n : null);
       closeModal(); toast(`${n} bouteille${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}.`); refresh();
@@ -1679,7 +1734,7 @@ function formulaireAjout(z) {
     <section class="card c4"><h2>Achat et rangement</h2><div class="form" style="grid-template-columns:1fr 1fr">
       <label class="f">Quantité<input id="n_q" type="number" min="1" value="1"></label><label class="f">Prix unitaire (€)<input id="n_prix_achat" type="number" step="0.01"></label>
       <label class="f">Date d'achat<input id="n_date_achat" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><label class="f">Fournisseur<input id="n_fournisseur" list="dl_fournisseur" autocomplete="off"><datalist id="dl_fournisseur">${listeValeurs("fournisseur").map((o) => `<option value="${esc(o)}">`).join("")}</datalist></label>
-      ${choixEmplacement("n", true)}</div>
+      ${choixEmplacement("n", true, "#n_q")}</div>
       ${SCAN.blobs?.length ? `<div class="preview">${SCAN.blobs.map((b) => `<img src="${URL.createObjectURL(b)}" alt="">`).join("")}</div><div class="muted" style="font-size:12px">Les ${SCAN.blobs.length} photos seront conservées avec la fiche.</div>` : ""}
       <button class="btn primary" id="save">Ajouter à la cave</button><button class="btn" id="cancel">${SCAN.tous?.length > 1 && SCAN.idx < SCAN.tous.length - 1 ? "Passer ce vin" : "Annuler"}</button></section></div>`;
   $("#cancel").onclick = () => { if (vinSuivant()) return; SCAN = { mode: SCAN.mode, fichiers: [], res: null }; vScan(); };
@@ -1704,7 +1759,7 @@ async function enregistrerScan() {
     if (eurPrix.length) { row.valeur_unitaire = median(eurPrix); row.valeur_maj = new Date().toISOString(); row.valeur_sources = (w.prices || []).slice(0, 8).map((p) => ({ source: "wineapi.io", detail: p.merchantName, prix: +p.price, devise: p.currency, url: p.url })); }
     const [vin] = await q(sb.from(T("vins")).insert(row).select());
     const n = Math.max(1, +$("#n_q").value || 1);
-    const places = placesLibres($("#nr").value, n, +$("#nl").value || 0, +$("#nc").value || 0);
+    const places = placesChoisies("n", n);
     await q(sb.from(T("bouteilles")).insert(places.map((p) => ({ vin_id: vin.id, ...p }))));
     if (w?.prices?.length) await q(sb.from(T("prix")).insert(w.prices.filter((p) => p.price != null).map((p) => ({ vin_id: vin.id, source: "wineapi.io", detail: p.merchantName, prix: +p.price, devise: p.currency || "EUR", url: p.url, releve_le: p.fetchedAt || new Date().toISOString() }))));
     if (SCAN.blobs?.length) {
