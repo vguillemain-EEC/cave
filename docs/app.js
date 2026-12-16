@@ -2847,14 +2847,15 @@ function placerAuto(caveId, rows) {
 }
 async function creerRangements(caveId, rows, silencieux, style) {
   const cave = S.d.caves.find((c) => c.id === caveId), vide = !S.d.rangements.some((r) => r.cave_id === caveId);
-  const meta = rows.map((r) => ({ mur: r._mur, x: r._x, y: r._y, murL: r._murL }));
-  const pl = placerAuto(caveId, rows).map(({ _arm, _mur, _x, _y, _murL, ...r }) => ({ cave_id: caveId, libelle_lignes: "R", libelle_colonnes: r.forme === "clayette" ? "" : "C", ...r, ...(_mur ? { mur: _mur } : {}) }));
+  const meta = rows.map((r) => ({ mur: r._mur, x: r._x, y: r._y, murL: r._murL, prof: r._prof || 1 }));
+  const pl = placerAuto(caveId, rows).map(({ _arm, _mur, _x, _y, _murL, _prof, ...r }) => ({ cave_id: caveId, libelle_lignes: "R", libelle_colonnes: r.forme === "clayette" ? "" : "C", ...r, ...(_mur ? { mur: _mur } : {}) }));
   let ids;
   if (window.CAVE_DEMO) { ids = pl.map(() => crypto.randomUUID()); pl.forEach((r, i) => S.d.rangements.push({ id: ids[i], created_at: new Date().toISOString(), ...r })); }
   else ids = ((await q(sb.from(T("rangements")).insert(pl).select("id"))) || []).map((x) => x.id);
   // Placement fidèle à la photo : position sur le mur et hauteur de chaque rangement
-  if (cave && meta.some((m) => m.x != null) && ids.length === pl.length) {
-    const plan = { ...PLAN_DEF, ...(cave.plan || {}) }; plan.pos = { ...(plan.pos || {}) };
+  if (cave && meta.some((m) => m.x != null || m.prof > 1) && ids.length === pl.length) {
+    const plan = { ...PLAN_DEF, ...(cave.plan || {}) }; plan.pos = { ...(plan.pos || {}) }; plan.prof = { ...(plan.prof || {}) };
+    meta.forEach((m, i) => { if (m.prof > 1) plan.prof[ids[i]] = m.prof; });
     if (style && vide && style !== "armoire" && plan.style !== "armoire") plan.style = style;
     const parMur = {};
     pl.forEach((r, i) => { const m = meta[i]; if (m.x == null) return; (parMur[r.mur] ??= { besoin: 0, photo: 0 }); parMur[r.mur].besoin = Math.max(parMur[r.mur].besoin, m.x + (+r.largeur_m || 0.5)); parMur[r.mur].photo = Math.max(parMur[r.mur].photo, m.murL || 0); });
@@ -2868,7 +2869,7 @@ async function creerRangements(caveId, rows, silencieux, style) {
     if (window.CAVE_DEMO) cave.plan = plan; else await q(sb.from(T("caves")).update({ plan }).eq("id", caveId));
   }
   if (!silencieux) {
-    closeModal(); S.ui.cave = caveId; S.ui.mode = "3d"; toast(`${pl.length} rangement${pl.length > 1 ? "s" : ""} ajouté${pl.length > 1 ? "s" : ""} · ${pl.reduce((s, r) => s + capAs(r), 0)} places.`);
+    closeModal(); S.ui.cave = caveId; S.ui.mode = "3d"; toast(`${pl.length} rangement${pl.length > 1 ? "s" : ""} ajouté${pl.length > 1 ? "s" : ""} · ${pl.reduce((s, r, i) => s + capAs(r) * (meta[i]?.prof || 1), 0)} places.`);
     if (window.CAVE_DEMO) go("vins"); else { await refresh(); go("vins"); }
     const g = S.apresConstr; S.apresConstr = null; if (g) setTimeout(g, 900);
   }
@@ -2919,8 +2920,8 @@ const PP_DEMO = { style: "pierre", resume: "Une cave voûtée avec deux étagèr
   murs: [{ photo: 1, largeur_m: 2.8, hauteur_m: 2.1 }], rangements: [
   { nom: "Étagère haute gauche", type: "etagere", forme: "etagere", lignes: 1, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.4, x_m: 0.05, y_m: 0.95, profondeur: 1, confiance: 86, photo: 1, remarque: "", bouteilles_visibles: 9 },
   { nom: "Étagère haute droite", type: "etagere", forme: "etagere", lignes: 1, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.4, x_m: 1.4, y_m: 0.95, profondeur: 1, confiance: 82, photo: 1, remarque: "", bouteilles_visibles: 6 },
-  { nom: "Étagère basse gauche", type: "etagere", forme: "etagere", lignes: 2, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.35, x_m: 0.05, y_m: 0.45, profondeur: 1, confiance: 78, photo: 1, remarque: "", bouteilles_visibles: 0 },
-  { nom: "Étagère basse droite", type: "etagere", forme: "etagere", lignes: 2, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.35, x_m: 1.4, y_m: 0.45, profondeur: 1, confiance: 76, photo: 1, remarque: "", bouteilles_visibles: 0 },
+  { nom: "Étagère basse gauche", type: "etagere", forme: "etagere", lignes: 1, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.35, x_m: 0.05, y_m: 0.45, profondeur: 2, confiance: 78, photo: 1, remarque: "", bouteilles_visibles: 0 },
+  { nom: "Étagère basse droite", type: "etagere", forme: "etagere", lignes: 1, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.35, x_m: 1.4, y_m: 0.45, profondeur: 2, confiance: 76, photo: 1, remarque: "", bouteilles_visibles: 0 },
   { nom: "Casier bois", type: "grille", forme: "grille", lignes: 6, colonnes: 6, largeur_m: 0.55, hauteur_m: 0.5, x_m: 2.2, y_m: 0, profondeur: 1, confiance: 52, photo: 1, remarque: "Partiellement caché par la porte", bouteilles_visibles: 4 }],
   conseils: [] };
 const PP_COUL = ["#E72B78", "#0091D6", "#F1865A", "#76C65A", "#847B77", "#7a1a37"];
@@ -2989,10 +2990,10 @@ async function analyserPhotosCave(caveId, fichiers, indice) {
   propositionPlan(caveId, res, urls);
 }
 function propositionPlan(caveId, res, urls) {
-  const L = res.rangements.map((r, i) => ({ ...r, quantite: 1, on: true, c: PP_COUL[i % PP_COUL.length] }));
+  const L = res.rangements.map((r, i) => ({ ...r, quantite: 1, profondeur: +r.profondeur === 2 ? 2 : 1, on: true, c: PP_COUL[i % PP_COUL.length] }));
   let ouvert = -1, sel = -1;
   const z = $("#modal .as");
-  const cap = (r) => capAs(r);
+  const cap = (r) => capAs(r) * (r.profondeur || 1);
   const dessiner = () => {
     const act = L.filter((r) => r.on), tot = act.reduce((s, r) => s + cap(r), 0);
     const vues = (r) => (r.boites?.length ? r.boites : r.boite ? [{ photo: r.photo || 1, b: r.boite }] : []);
@@ -3004,7 +3005,8 @@ function propositionPlan(caveId, res, urls) {
       <div class="pp-liste">${L.map((r, i) => { const [la, lb] = ppChamps(r); return `<div class="pp-c ${r.on ? "" : "off"} ${sel === i ? "sel" : ""}" data-i="${i}" style="--c:${r.c}">
         <div class="pp-h"><span class="pp-n">${i + 1}</span><div class="pp-t"><b>${esc(r.nom)}</b><small>${esc(ppLib(r))}${r.confiance < 60 ? ` <em class="pp-v">À vérifier</em>` : ""}</small></div>
           <label class="pp-sw" title="${r.on ? "Garder" : "Ignorer"}"><input type="checkbox" ${r.on ? "checked" : ""} aria-label="Garder ${esc(r.nom)}"><i></i></label></div>
-        ${r.on ? `<div class="pp-q"><button type="button" data-d="-1" aria-label="Moins">−</button><span><b>${cap(r)}</b> bouteille${cap(r) > 1 ? "s" : ""}</span><button type="button" data-d="1" aria-label="Plus">+</button><button type="button" class="btn-link pp-mod">${ouvert === i ? "Fermer" : "Modifier"}</button></div>` : ""}
+        ${r.on ? `<div class="pp-q"><button type="button" data-d="-1" aria-label="Moins">−</button><span><b>${cap(r)}</b> bouteille${cap(r) > 1 ? "s" : ""}</span><button type="button" data-d="1" aria-label="Plus">+</button><button type="button" class="btn-link pp-mod">${ouvert === i ? "Fermer" : "Modifier"}</button></div>
+          ${["caisse", "vrac"].includes(r.type) ? "" : `<div class="pp-pr"><span>Profondeur</span><div class="seg">${[1, 2].map((p) => `<button type="button" data-p="${p}" aria-pressed="${(r.profondeur || 1) === p}">${p === 1 ? "1 bouteille" : "2 l'une derrière l'autre"}</button>`).join("")}</div></div>`}` : ""}
         ${r.on && r.remarque ? `<small class="muted pp-rem">${esc(r.remarque)}</small>` : ""}
         ${r.on && ouvert === i ? `<div class="pp-det"><div class="as-vis">${miniRg(r)}</div>
           <label>Nom<input class="as-nom" data-c="nom" value="${esc(r.nom)}"></label>
@@ -3021,6 +3023,7 @@ function propositionPlan(caveId, res, urls) {
     z.querySelectorAll(".pp-c").forEach((d) => { const i = +d.dataset.i, r = L[i];
       d.querySelector(".pp-h").onclick = (e) => { if (!e.target.closest(".pp-sw")) choisir(i); };
       d.querySelector(".pp-sw input").onchange = (e) => { r.on = e.target.checked; if (!r.on && ouvert === i) ouvert = -1; dessiner(); };
+      d.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { r.profondeur = +b.dataset.p; dessiner(); }));
       d.querySelectorAll("[data-d]").forEach((b) => (b.onclick = () => { r.colonnes = Math.max(1, Math.min(80, r.colonnes + +b.dataset.d)); r.confiance = Math.max(r.confiance, 75); dessiner(); }));
       d.querySelector(".pp-mod")?.addEventListener("click", () => { ouvert = ouvert === i ? -1 : i; sel = i; dessiner(); });
       d.querySelectorAll("[data-c]").forEach((x) => (x.onchange = () => {
@@ -3034,7 +3037,7 @@ function propositionPlan(caveId, res, urls) {
     });
     $("#pp-plus").onclick = () => { L.push({ nom: `Étagère ${L.length + 1}`, type: "etagere", forme: "etagere", lignes: 1, colonnes: 10, largeur_m: 0.9, hauteur_m: 0.35, quantite: 1, confiance: 100, photo: 1, remarque: "", on: true, c: PP_COUL[L.length % PP_COUL.length] }); ouvert = sel = L.length - 1; dessiner(); z.querySelector(".pp-c:last-of-type")?.scrollIntoView({ block: "center", behavior: "smooth" }); };
     $("#as-ok").onclick = () => {
-      const rows = L.filter((r) => r.on).map((r) => ({ nom: r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, largeur_m: +r.largeur_m.toFixed(2), hauteur_m: +r.hauteur_m.toFixed(2),
+      const rows = L.filter((r) => r.on).map((r) => ({ nom: r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, largeur_m: +r.largeur_m.toFixed(2), hauteur_m: +r.hauteur_m.toFixed(2), _prof: r.profondeur || 1,
         _mur: r.mur || PP_MURS[(r.photo || 1) - 1] || "N", _x: r.x_m >= 0 ? r.x_m : null, _y: r.y_m >= 0 ? r.y_m : null, _murL: (res.murs || []).find((m) => m.photo === (r.photo || 1))?.largeur_m }));
       creerRangements(caveId, rows, false, res.style);
     };
