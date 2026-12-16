@@ -147,6 +147,8 @@ function emplacementTxt(b) {
   if (!b.rangement_id) return b.emplacement || "Non rangée";
   const r = S.d.rangements.find((x) => x.id === b.rangement_id); if (!r) return "Non rangée";
   const c = S.d.caves.find((x) => x.id === r.cave_id);
+  // Étagère : « place 3, derrière » plutôt que « R1 C3 (arrière) »
+  if (formeRg(r) === "etagere" && b.colonne) return `${c?.nom ?? ""} · ${r.nom} · place ${b.colonne}${r.lignes > 1 && b.ligne ? `, couche ${b.ligne}` : ""}${profRg(r) > 1 ? (b.emplacement === ARR ? ", derrière" : ", devant") : ""}`;
   const pos = b.ligne ? ` · ${labL(r, b.ligne)}${b.colonne ? (r.libelle_lignes === "ABC" ? "" : " ") + labC(r, b.colonne) : ""}` : b.emplacement ? " · " + b.emplacement : "";
   return `${c?.nom ?? ""} · ${r.nom}${pos}${b.ligne && b.emplacement === ARR ? " (arrière)" : ""}`;
 }
