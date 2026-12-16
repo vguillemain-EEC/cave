@@ -779,3 +779,14 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .sc-go{white-space:nowrap}
 .sc-vf .vf-txt{bottom:auto;top:38%;background:none;padding:0 20px}
 body:has(.sc-barre) .aide-fab{display:none}
+
+/* Scan : ce qu'il reste à vérifier ou à compléter */
+.a-faire{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:var(--sunk);border:1px solid var(--line);margin:4px 0 10px}
+.a-faire b{font-size:13px;margin-right:4px}.af-v{color:#d9772f}.af-m{color:#E72B78}
+.af-c{border:1px solid currentColor;background:transparent;border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:600;margin:2px 4px 2px 0;cursor:pointer}
+.af-c.v{color:#d9772f}.af-c.m{color:#E72B78}
+.af-c.ok{color:var(--up);text-decoration:line-through;opacity:.7}
+.cmpr.verif{box-shadow:inset 4px 0 0 #F1865A;background:rgba(241,134,90,.08)}
+.cmpr.manque{box-shadow:inset 4px 0 0 #E72B78;background:rgba(231,43,120,.08)}
+.etat-b{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;color:#fff;background:#E72B78}
+.cmpr.verif .etat-b{background:#d9772f}
