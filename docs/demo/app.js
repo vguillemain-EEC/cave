@@ -1942,6 +1942,7 @@ function casierRg(r) {
   const suivant = (k0 = 0) => { const n = g.slots.length; for (let i = 0; i < n; i++) { const k = (Math.max(0, k0) + i) % n; if (libre(k)) return k; } return null; };
   // Rond jaune : la place libre juste à côté de la dernière (à droite d'abord, puis la plus proche), jamais une place au hasard.
   const proche = (k0 = 0, sauf = []) => {
+    if (k0 >= ARRK) { if (libre(k0) && !sauf.includes(k0)) return k0; k0 -= ARRK; } // place « derrière » choisie : on y reste
     const o = g.slots[k0] ? g.slots[k0] : g.slots[0]; if (!o) return null;
     if (g.slots[k0] && libre(k0) && !sauf.includes(k0)) return k0;
     // Casier en grille : ordre de lecture (A1, A2… puis la rangée suivante)
@@ -2079,6 +2080,13 @@ function glisserVins(liste, onDrop, onTap, sel = "[data-v]", cle = "v") {
 }
 
 /* ---------------- Ranger mes vins ---------------- */
+// Range tout de suite à l'écran, enregistre ensuite : plus d'attente ni de bouteille qui saute
+function placerVite(bt, p, v, texte) {
+  const avant = { rangement_id: bt.rangement_id, ligne: bt.ligne, colonne: bt.colonne, emplacement: bt.emplacement };
+  Object.assign(bt, p);
+  return q(sb.from(T("bouteilles")).update(p).eq("id", bt.id)).then(() => journal("deplacement", v, 1, texte(bt)))
+    .catch(() => { Object.assign(bt, avant); toast("Enregistrement impossible : la bouteille revient à sa place."); if (location.hash.startsWith("#ranger")) vRanger(); });
+}
 function vRanger() {
   if (!S.d.rangements?.length) { $("#view").innerHTML = `<div class="head"><div><h1>Ranger mes vins</h1></div></div><section class="card empty"><h2>Aucun casier pour l'instant</h2><p class="muted">Crée d'abord tes casiers ou étagères dans Mes vins (bouton « + Ajouter un rangement »), puis reviens ranger tes vins.</p><a class="btn primary" href="#vins">Aller à Mes vins</a></section>`; return; }
   if (!S.rg) S.rg = { mode: "case", file: fileRanger(), i: 0, pos: 0, hist: [], filtre: "" };
@@ -2107,10 +2115,9 @@ function vRanger() {
     <section class="card rg-plan">${choixRg(r)}
       <div class="row" style="justify-content:space-between;margin-top:6px"><h2 style="margin:0">${esc(nomRg(r))}</h2><span class="muted" style="font-size:13px">${K.vrac ? "Touche le casier pour y mettre la bouteille" : `Touche la place de la bouteille · ${K.libres} libre${K.libres > 1 ? "s" : ""}`}</span></div>
       <div class="rgk-wrap" id="rg-cas">${dessinRg(K, sug)}</div></section>`;
-  const poser = async (places) => {
+  const poser = (places) => {
     const ids = memeVin.slice(rangVin - 1, rangVin - 1 + places.length);
-    for (let k = 0; k < ids.length; k++) { const bt = S.d.bouteilles.find((x) => x.id === ids[k]); await q(sb.from(T("bouteilles")).update(places[k].p).eq("id", bt.id)); Object.assign(bt, places[k].p); R.hist.push(bt.id); }
-    await journal("deplacement", v, ids.length, `Rangement · ${ids.map((id) => emplacementTxt(S.d.bouteilles.find((x) => x.id === id))).join(", ")}`.slice(0, 300));
+    ids.forEach((id, k) => { const bt = S.d.bouteilles.find((x) => x.id === id); placerVite(bt, places[k].p, v, (b) => `Rangement · ${emplacementTxt(b)}`); R.hist.push(bt.id); });
     const der = places[places.length - 1]; if (der.k != null) R.pos = der.k;
     toast(`${v.domaine} → ${places.length > 1 ? `${places.length} places` : der.k != null ? (K.grille ? "" : "place ") + K.nomK(der.k) : nomRg(r)}`);
     vRanger();
@@ -2168,8 +2175,7 @@ function vRangerCase() {
     else { if (k == null) return toast("Ce casier est plein : choisis-en un autre."); p = K.reserver(k); if (!p) return toast("Cette place est déjà prise."); }
     occupe = true;
     const v = S.d.vins.find((x) => x.id === vid);
-    await q(sb.from(T("bouteilles")).update(p).eq("id", bt.id)); Object.assign(bt, p); R.hist.push(bt.id);
-    await journal("deplacement", v, 1, `Rangement · ${emplacementTxt(bt)}`);
+    placerVite(bt, p, v, (b) => `Rangement · ${emplacementTxt(b)}`); R.hist.push(bt.id); occupe = false;
     toast(`${v?.domaine ?? "Vin"} → ${K.vrac ? nomRg(r) : (K.grille ? "" : "place ") + K.nomK(k)}`);
     R.sauts = []; if (!K.vrac) R.pos = k; vRanger(); // la recherche reste affichée jusqu'à une nouvelle recherche
   };
@@ -2218,8 +2224,7 @@ function glisserRanges(K, R) {
     let p;
     if (t.dataset.zone) p = { rangement_id: K.r.id, ligne: null, colonne: null, emplacement: null };
     else { p = K.reserver(+t.dataset.k); if (!p) return toast("Cette place est déjà prise."); }
-    await q(sb.from(T("bouteilles")).update(p).eq("id", bt.id)); Object.assign(bt, p);
-    await journal("deplacement", v, 1, `Déplacée · ${avant} → ${emplacementTxt(bt)}`);
+    placerVite(bt, p, v, (b) => `Déplacée · ${avant} → ${emplacementTxt(b)}`);
     toast(`${v?.domaine ?? "Bouteille"} déplacée → ${t.dataset.zone ? nomRg(K.r) : (K.grille ? "" : "place ") + K.nomK(+t.dataset.k)}`);
     if (!t.dataset.zone) R.pos = +t.dataset.k; R.sauts = []; vRanger();
   }, null, "[data-b]", "b");
