@@ -710,7 +710,6 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .as-vign figure button{position:absolute;right:4px;top:4px;width:24px;height:24px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
 .as-vign figure button svg{width:14px;height:14px}
 .pp-phs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
-.pp-phs{justify-content:safe center}
 .pp-ph{position:relative;flex:none;width:fit-content;max-width:100%;border-radius:14px;overflow:hidden;background:#000;line-height:0}
 .pp-ph img{display:block;width:auto;max-width:100%;max-height:48vh}
 .pp-b{position:absolute;border:2.5px solid var(--c);border-radius:8px;background:color-mix(in srgb,var(--c) 12%,transparent);padding:0;transition:background .2s,opacity .2s}
@@ -742,3 +741,6 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .pp-plus{align-self:flex-start}
 .pp-det .as-nom{width:100%}
 .pp-phs{align-items:flex-start}
+.pp-ph:only-child{margin:0 auto}
+.pp-pr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.pp-pr .seg button{font-size:12.5px;padding:6px 10px}
