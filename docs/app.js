@@ -1,5 +1,5 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
-import { positions, longueurMur, PROF, geometrie, placer, urgence, URGENCE } from "./dispo.js?v=30";
+import { positions, longueurMur, PROF, geometrie, placer, urgence, URGENCE } from "./dispo.js?v=31";
 
 const CFG = window.CAVE_CONFIG;
 const sb = createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { flowType: "pkce" } });
@@ -24,7 +24,7 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.leng
 const COL = { rouge: "var(--wine)", blanc: "var(--white)", rose: "var(--rose)", effervescent: "var(--bubbles)", liquoreux: "var(--mature)", autre: "var(--muted)" };
 const COUL_LIB = { rouge: "Rouge", blanc: "Blanc", rose: "Rosé", effervescent: "Effervescent", liquoreux: "Liquoreux", autre: "Autre" };
 const PIC = { rouge: "img/rouge.jpg", blanc: "img/blanc.jpg", liquoreux: "img/blanc.jpg", rose: "img/blanc.jpg", effervescent: "img/champagne.jpg", autre: "img/rouge.jpg" };
-const FORMES = { grille: "Grille bouteille par bouteille", cases: "Cases (petites grilles)", croix: "Croix (4 triangles)", diagonale: "Diagonale (2 triangles)", losange: "Losanges", vrac: "Case ouverte / vrac", clayette: "Clayette (cave électrique)" };
+const FORMES = { etagere: "Étagère (bouteilles couchées)", grille: "Grille bouteille par bouteille", cases: "Cases (petites grilles)", croix: "Croix (4 triangles)", diagonale: "Diagonale (2 triangles)", losange: "Losanges", vrac: "Case ouverte / vrac", clayette: "Clayette (cave électrique)" };
 const MURS = { N: "Mur du fond (face à la porte)", E: "Mur de droite", O: "Mur de gauche", S: "Mur de la porte" };
 const MOTIFS = ["Bu", "Offert", "Vendu", "Cassé", "Bouchonné", "Autre"];
 const TYPES_RG = { grille: "Grille (rangée × colonne)", losange: "Casier losange", etagere: "Étagères et emplacements", caisse: "Caisse bois", vrac: "Vrac" };
@@ -794,7 +794,7 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=32"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=33"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
@@ -1035,10 +1035,10 @@ function formCave(c = null) {
     <label class="f">Type de cave<select id="cty">${Object.entries(STYLES_CAVE).map(([k, l]) => `<option value="${k}" ${(c?.plan?.style || "piece") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <div class="f wide" id="arm"></div>
     <div class="f wide"><span>Fond de la 3D</span><div id="cfo">${grilleFonds(c ? c.plan?.fond || "lin" : "auto")}</div></div>
-    <div class="f wide"><span>Photos de la cave <small class="muted">(jusqu'à ${MAX_PH_CAVE}, pour la modélisation 3D)</small></span>
+    <div class="f wide"><span>Photos de la cave <small class="muted">(jusqu'à ${MAX_PH_CAVE})</small></span>
       <div class="ph-cave" id="phc"></div>
       <label class="btn sm ph-add"><input type="file" id="phin" accept="image/*" multiple hidden>+ Ajouter des photos</label>
-      <small class="muted">Prends chaque mur de face, puis les casiers de près (en croix, en losange, étagères…). Les photos restent privées.</small></div></div>
+      <small class="muted">Un mur par photo, de face et bien éclairé. Cave reconnaît tes étagères et tes casiers, et construit la 3D tout seul. Les photos restent privées.</small></div></div>
     <div class="dlg-foot">${c ? `<button class="btn danger" id="del" type="button">Supprimer</button>` : ""}<button class="btn" value="x" formnovalidate>Annuler</button><button class="btn primary" id="ok" type="button">Enregistrer</button></div>`, () => {
     const ph = photosCave(c?.id);
     const sansRg = !c || !S.d.rangements.some((x) => x.cave_id === c.id);
@@ -1079,8 +1079,12 @@ function formCave(c = null) {
         const pos = {}, prof = {}; (ids || []).forEach((x, i) => { pos[x.id] = { x: 0.02, y: +cl[i].y.toFixed(3) }; if (profClay(genArm, cl[i]) > 1) prof[x.id] = 2; });
         await q(sb.from(T("caves")).update({ plan: { ...row.plan, pos, prof } }).eq("id", id));
       }
+      const aAnalyser = sty !== "armoire" && sansRg ? ph.blobs() : [];
       const nb = await ph.envoyer(id);
-      const f = S.apresCave; S.apresCave = null; closeModal(); toast(nb ? `Cave enregistrée avec ${nb} photo${nb > 1 ? "s" : ""}.` : "Cave enregistrée."); refresh().then(() => f && f(id));
+      const f = S.apresCave; S.apresCave = null; closeModal();
+      // Des photos de la cave : on les analyse tout de suite pour construire les rangements
+      if (aAnalyser.length) { S.apresConstr = f ? () => f(id, true) : null; refresh().then(() => { S.ui.cave = id; analyserDirect(id, aAnalyser); }); }
+      else { toast(nb ? `Cave enregistrée avec ${nb} photo${nb > 1 ? "s" : ""}.` : "Cave enregistrée."); refresh().then(() => f && f(id)); }
     };
     if (c) $("#del").onclick = async () => {
       if ($("#del").dataset.sure !== "1") { $("#del").dataset.sure = "1"; $("#del").textContent = "Confirmer la suppression"; return; }
@@ -1121,6 +1125,7 @@ function photosCave(caveId) {
     if (x) { const p = existantes[+x.dataset.supe]; await sb.storage.from("etiquettes").remove([p.chemin]); existantes.splice(+x.dataset.supe, 1); dessiner(); }
   };
   return {
+    blobs: () => nouvelles.map((p) => p.blob),
     envoyer: async (id) => {
       let ok = 0;
       for (const [i, p] of nouvelles.entries()) {
@@ -1166,6 +1171,13 @@ function svgCasier(r, prof = 1) {
   const u = `k${++SVGU}`, w = Math.max(10, r.largeur_m * 100), h = Math.max(10, r.hauteur_m * 100), m = 7, vrac = ["caisse", "vrac"].includes(r.type);
   const VW = w + 2 * m, VH = h + 2 * m + 3, ox = m + w / 2, oy = m + h / 2;
   let s = defsRendu(u) + `<rect x="0" y="0" width="${VW}" height="${VH}" rx="4" fill="url(#${u}mur)"/><ellipse cx="${ox}" cy="${m + h + 2}" rx="${w / 2 + 3}" ry="2.2" fill="#000" opacity=".45"/>`;
+  if (r.forme === "etagere") {
+    // Étagère ouverte : les bouteilles couchées posées sur une planche
+    const g = geometrie("etagere", r.largeur_m, r.hauteur_m, r.lignes, r.colonnes), X = (x) => ox + x * 100, Y = (y) => oy - y * 100;
+    g.slots.forEach((sl, i) => (s += culBouteille(u, X(sl.x), Y(sl.y), (sl.r || 0.039) * 95, i, hashN(i + 11) < 0.72)));
+    s += planche(u, m - 2, m + h - 1.6, w + 4, 4);
+    return { svg: s, VW, VH };
+  }
   if (r.type === "caisse") {
     const n = Math.max(3, Math.round(h / 9)), ph = h / n;
     s += `<rect x="${m}" y="${m}" width="${w}" height="${h}" fill="#2a1a10"/>`;
@@ -2452,18 +2464,18 @@ function etapeCreation() {
 }
 function choisirMethode(meth) {
   lsSet("cave-methode", meth); closeModal();
-  quitterDemo(); S.apresCave = (caveId) => apresCreation(caveId, meth);
+  quitterDemo(); S.apresCave = (caveId, construite) => apresCreation(caveId, meth, construite);
   // L'inscription a déjà créé une cave vide : on la complète au lieu d'en créer une deuxième
   const vide = S.d.caves.find((c) => !S.d.rangements.some((r) => r.cave_id === c.id));
   location.hash = "vins"; setTimeout(() => { formCave(vide || null);
     // Annulation : on revient à la démo au lieu de laisser un compte vide
     $("#modal").addEventListener("close", async () => { if (!S.apresCave) return; S.apresCave = null; await entrerDemo(); route(); toast("Création annulée. Le bouton « Créer ma cave » reste en haut de chaque page."); }, { once: true }); }, 80);
 }
-function apresCreation(caveId, meth = lsGet("cave-methode") || "manuel") {
+function apresCreation(caveId, meth = lsGet("cave-methode") || "manuel", construite = false) {
   const [t] = METHODES[meth] || METHODES.manuel;
-  modal(`<div class="creer"><div class="eyebrow">Cave créée ✓</div><h2>Et maintenant ?</h2>
-    <ol class="creer-et"><li><b>Ajoutez vos casiers</b> : c'est ce qui construit votre cave en 3D. Vous pourrez les placer mur par mur.</li><li><b>Ajoutez vos vins</b> ${esc(t.toLowerCase())}. Les bouteilles non rangées vous attendront, il suffira de toucher une place libre pour les ranger.</li></ol>
-    <div class="dlg-foot"><button type="button" class="btn" id="ap-rg">Ajouter un casier</button><button type="button" class="btn primary" id="ap-vins">Ajouter mes vins</button></div></div>`, () => {
+  modal(`<div class="creer"><div class="eyebrow">${construite ? "Cave construite ✓" : "Cave créée ✓"}</div><h2>Et maintenant ?</h2>
+    <ol class="creer-et">${construite ? "<li><b>Vos rangements sont en 3D</b>, placés comme sur vos photos. Vous pourrez les déplacer mur par mur.</li>" : "<li><b>Ajoutez vos casiers</b> : c'est ce qui construit votre cave en 3D. Vous pourrez les placer mur par mur.</li>"}<li><b>Ajoutez vos vins</b> ${esc(t.toLowerCase())}. Les bouteilles non rangées vous attendront, il suffira de toucher une place libre pour les ranger.</li></ol>
+    <div class="dlg-foot"><button type="button" class="btn" id="ap-rg">${construite ? "Ajouter un rangement" : "Ajouter un casier"}</button><button type="button" class="btn primary" id="ap-vins">Ajouter mes vins</button></div></div>`, () => {
     $("#ap-rg").onclick = () => { closeModal(); S.ui.mode = "casier"; go("vins"); setTimeout(() => assistantCave(caveId), 120); };
     $("#ap-vins").onclick = () => { closeModal(); if (meth === "excel") return importExcel(); SCAN = { mode: meth === "photos" ? "etiquette" : "saisie", fichiers: [], res: null, base: {} }; go("scan"); };
   });
@@ -2814,7 +2826,7 @@ const MODELES = [
   { g: "Caisses et cartons", k: "c12", nom: "Carton 12", r: { type: "caisse", forme: "vrac", lignes: 1, colonnes: 12, largeur_m: 0.4, hauteur_m: 0.3 } },
 ];
 const ZONES = [["Sous l'escalier", "vrac"], ["Placard", "vrac"], ["Garage", "vrac"], ["Cellier", "vrac"], ["Cave du fond", "vrac"], ["Frigo à vin", "vrac"], ["Cartons à trier", "caisse"], ["Bar du salon", "vrac"]];
-const capAs = (r) => ["caisse", "vrac"].includes(r.type) ? r.colonnes : r.forme === "grille" || r.forme === "clayette" ? r.lignes * r.colonnes : geometrie(r.forme, r.largeur_m, r.hauteur_m, r.lignes, r.colonnes).slots.length;
+const capAs = (r) => ["caisse", "vrac"].includes(r.type) ? r.colonnes : r.forme === "grille" || r.forme === "clayette" || r.forme === "etagere" ? r.lignes * r.colonnes : geometrie(r.forme, r.largeur_m, r.hauteur_m, r.lignes, r.colonnes).slots.length;
 function lignesModele(m, qte = 1) {
   if (m.arm) return clayettesArmoire(m.arm).map((x) => ({ nom: x.nom, type: "grille", forme: "clayette", lignes: x.lignes, colonnes: x.colonnes, largeur_m: +x.w.toFixed(3), hauteur_m: +x.h.toFixed(3), _arm: true }));
   return [...Array(qte)].map((_, i) => ({ nom: qte > 1 ? `${m.nom} ${i + 1}` : m.nom, ...m.r }));
@@ -2830,11 +2842,33 @@ function placerAuto(caveId, rows) {
   let mur = murs.sort((a, b) => cpt[a] - cpt[b])[0], k = cpt[mur];
   return rows.map((r, i) => { if (k >= 16) { murs.shift(); mur = murs[0] || "S"; k = ex.filter((e) => (e.mur || "N") === mur).length; } const o = { ...r, mur, plan_col: k % 4, plan_niv: Math.floor(k / 4), ordre: ex.length + i }; k++; return o; });
 }
-async function creerRangements(caveId, rows, silencieux) {
-  const pl = placerAuto(caveId, rows).map(({ _arm, ...r }) => ({ cave_id: caveId, libelle_lignes: "R", libelle_colonnes: r.forme === "clayette" ? "" : "C", ...r }));
-  if (window.CAVE_DEMO) { pl.forEach((r) => S.d.rangements.push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...r })); }
-  else await q(sb.from(T("rangements")).insert(pl));
-  if (!silencieux) { closeModal(); S.ui.cave = caveId; S.ui.mode = "3d"; toast(`${pl.length} rangement${pl.length > 1 ? "s" : ""} ajouté${pl.length > 1 ? "s" : ""} · ${pl.reduce((s, r) => s + capAs(r), 0)} places.`); if (window.CAVE_DEMO) go("vins"); else { await refresh(); go("vins"); } }
+async function creerRangements(caveId, rows, silencieux, style) {
+  const cave = S.d.caves.find((c) => c.id === caveId), vide = !S.d.rangements.some((r) => r.cave_id === caveId);
+  const meta = rows.map((r) => ({ mur: r._mur, x: r._x, y: r._y, murL: r._murL }));
+  const pl = placerAuto(caveId, rows).map(({ _arm, _mur, _x, _y, _murL, ...r }) => ({ cave_id: caveId, libelle_lignes: "R", libelle_colonnes: r.forme === "clayette" ? "" : "C", ...r, ...(_mur ? { mur: _mur } : {}) }));
+  let ids;
+  if (window.CAVE_DEMO) { ids = pl.map(() => crypto.randomUUID()); pl.forEach((r, i) => S.d.rangements.push({ id: ids[i], created_at: new Date().toISOString(), ...r })); }
+  else ids = ((await q(sb.from(T("rangements")).insert(pl).select("id"))) || []).map((x) => x.id);
+  // Placement fidèle à la photo : position sur le mur et hauteur de chaque rangement
+  if (cave && meta.some((m) => m.x != null) && ids.length === pl.length) {
+    const plan = { ...PLAN_DEF, ...(cave.plan || {}) }; plan.pos = { ...(plan.pos || {}) };
+    if (style && vide && style !== "armoire" && plan.style !== "armoire") plan.style = style;
+    const parMur = {};
+    pl.forEach((r, i) => { const m = meta[i]; if (m.x == null) return; (parMur[r.mur] ??= { besoin: 0, photo: 0 }); parMur[r.mur].besoin = Math.max(parMur[r.mur].besoin, m.x + (+r.largeur_m || 0.5)); parMur[r.mur].photo = Math.max(parMur[r.mur].photo, m.murL || 0); });
+    for (const [mur, v] of Object.entries(parMur)) { const L = Math.max(v.besoin + 0.05, v.photo); if (mur === "N" || mur === "S") { if (plan.largeur < L) plan.largeur = +L.toFixed(2); } else if (plan.longueur < L) plan.longueur = +L.toFixed(2); }
+    pl.forEach((r, i) => {
+      const m = meta[i]; if (m.x == null) return;
+      const len = longueurMur(plan, r.mur), larg = Math.max(parMur[r.mur].besoin, parMur[r.mur].photo), off = Math.max(0, (len - larg) / 2), w = +r.largeur_m || 0.5;
+      const y = Math.max(0, m.y ?? 0); plan.pos[ids[i]] = { x: +Math.min(Math.max(0, off + m.x), Math.max(0, len - w)).toFixed(3), y: +y.toFixed(3) };
+      if (y + (+r.hauteur_m || 0.5) + 0.1 > (plan.hauteur || 2.4)) plan.hauteur = +(y + (+r.hauteur_m || 0.5) + 0.15).toFixed(2);
+    });
+    if (window.CAVE_DEMO) cave.plan = plan; else await q(sb.from(T("caves")).update({ plan }).eq("id", caveId));
+  }
+  if (!silencieux) {
+    closeModal(); S.ui.cave = caveId; S.ui.mode = "3d"; toast(`${pl.length} rangement${pl.length > 1 ? "s" : ""} ajouté${pl.length > 1 ? "s" : ""} · ${pl.reduce((s, r) => s + capAs(r), 0)} places.`);
+    if (window.CAVE_DEMO) go("vins"); else { await refresh(); go("vins"); }
+    const g = S.apresConstr; S.apresConstr = null; if (g) setTimeout(g, 900);
+  }
 }
 
 function assistantCave(caveId) {
@@ -2878,60 +2912,143 @@ function asZones(caveId) {
   });
 }
 /* Photo → plan */
-const PP_DEMO = { style: "piece", resume: "Une cave en pièce avec deux casiers bois à alvéoles, un casier en croix et une étagère.", rangements: [
-  { nom: "Casier bois gauche", type: "grille", forme: "grille", lignes: 8, colonnes: 6, quantite: 1, largeur_m: 0.6, hauteur_m: 0.8, profondeur: 1, confiance: 88, photo: 1, remarque: "" },
-  { nom: "Casier bois droit", type: "grille", forme: "grille", lignes: 8, colonnes: 6, quantite: 1, largeur_m: 0.6, hauteur_m: 0.8, profondeur: 1, confiance: 84, photo: 1, remarque: "" },
-  { nom: "Casier en croix", type: "grille", forme: "croix", lignes: 4, colonnes: 9, quantite: 1, largeur_m: 0.5, hauteur_m: 0.5, profondeur: 1, confiance: 72, photo: 1, remarque: "Bouteilles par triangle estimées" },
-  { nom: "Étagère haute", type: "etagere", forme: "grille", lignes: 3, colonnes: 10, quantite: 1, largeur_m: 0.9, hauteur_m: 1.2, profondeur: 1, confiance: 55, photo: 1, remarque: "Partiellement visible" }], conseils: ["Prends chaque mur de face, à 2 mètres.", "Allume la lumière pour bien voir les casiers."] };
+const PP_DEMO = { style: "pierre", resume: "Une cave voûtée avec deux étagères en béton coupées par un pilier, et un casier bois à droite.",
+  murs: [{ photo: 1, largeur_m: 2.8, hauteur_m: 2.1 }], rangements: [
+  { nom: "Étagère haute gauche", type: "etagere", forme: "etagere", lignes: 1, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.4, x_m: 0.05, y_m: 0.95, profondeur: 1, confiance: 86, photo: 1, remarque: "", bouteilles_visibles: 9 },
+  { nom: "Étagère haute droite", type: "etagere", forme: "etagere", lignes: 1, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.4, x_m: 1.4, y_m: 0.95, profondeur: 1, confiance: 82, photo: 1, remarque: "", bouteilles_visibles: 6 },
+  { nom: "Étagère basse gauche", type: "etagere", forme: "etagere", lignes: 2, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.35, x_m: 0.05, y_m: 0.45, profondeur: 1, confiance: 78, photo: 1, remarque: "", bouteilles_visibles: 0 },
+  { nom: "Étagère basse droite", type: "etagere", forme: "etagere", lignes: 2, colonnes: 14, largeur_m: 1.2, hauteur_m: 0.35, x_m: 1.4, y_m: 0.45, profondeur: 1, confiance: 76, photo: 1, remarque: "", bouteilles_visibles: 0 },
+  { nom: "Casier bois", type: "grille", forme: "grille", lignes: 6, colonnes: 6, largeur_m: 0.55, hauteur_m: 0.5, x_m: 2.2, y_m: 0, profondeur: 1, confiance: 52, photo: 1, remarque: "Partiellement caché par la porte", bouteilles_visibles: 4 }],
+  conseils: [] };
+const PP_COUL = ["#E72B78", "#0091D6", "#F1865A", "#76C65A", "#847B77", "#7a1a37"];
+const PP_MURS = ["N", "O", "E", "S"]; // photo 1 : le mur du fond, 2 : à gauche, 3 : à droite, 4 : côté porte
+function ppLib(r) {
+  if (r.forme === "etagere") return `Étagère · bouteilles couchées${r.lignes > 1 ? ` sur ${r.lignes} couches` : ""}`;
+  if (r.type === "caisse") return "Caisse"; if (r.type === "vrac" || r.forme === "vrac") return "Vrac";
+  if (r.forme === "grille") return `Casier ${r.lignes} × ${r.colonnes}`;
+  return FORMES[r.forme] || "Rangement";
+}
+function ppChamps(r) {
+  return r.forme === "etagere" ? ["Couches", "Bouteilles par couche"] : r.forme === "grille" || r.forme === "clayette" ? ["Rangées", "Colonnes"] : ["Rangées", "Bouteilles par case"];
+}
+// Photos déjà enregistrées avec la cave : servent directement à l'analyse
+async function photosDeLaCave(caveId) {
+  if (window.CAVE_DEMO && !S.photosDemo?.[caveId]) return [];
+  if (S.photosDemo?.[caveId]) return S.photosDemo[caveId].map((b) => ({ blob: b, url: URL.createObjectURL(b) }));
+  try { return (await listePhotosCave(caveId)).map((p) => ({ url: p.url, chemin: p.chemin })); } catch { return []; }
+}
 function asPhoto(caveId) {
-  let fichiers = [];
-  modal(`<div class="as"><button type="button" class="btn-link as-ret" id="as-ret">← Retour</button><h2>Ta cave en photo</h2><p class="muted" style="margin:0">Jusqu'à 4 photos : un mur par photo, de face, bien éclairé.</p>
-    <label class="as-drop" id="as-drop"><input type="file" accept="image/*" multiple id="as-f" hidden><span class="as-ic">${ICA.photo}</span><b>Choisir ou prendre des photos</b><small class="muted">JPEG ou HEIC · 4 au maximum</small></label>
-    <div class="as-vign" id="as-vign"></div><label class="f wide">Une précision ? (facultatif)<input id="as-ind" placeholder="Ex. : la cave électrique fait 150 bouteilles"></label>
+  let liste = []; // {url, blob?}
+  modal(`<div class="as"><button type="button" class="btn-link as-ret" id="as-ret">← Retour</button><h2>Ta cave en photo</h2><p class="muted" style="margin:0">Un mur par photo, de face, bien éclairé. Cave repère chaque étagère et chaque casier.</p>
+    <div class="as-vign" id="as-vign"></div>
+    <label class="as-drop" id="as-drop"><input type="file" accept="image/*" multiple id="as-f" hidden><span class="as-ic">${ICA.photo}</span><b>Ajouter des photos</b><small class="muted">4 au maximum · 1re photo : le mur du fond</small></label>
+    <label class="f wide">Une précision ? (facultatif)<input id="as-ind" placeholder="Ex. : les étagères font 2,5 m de large"></label>
     <div class="as-bas"><span class="muted" id="as-n">Aucune photo</span><button type="button" class="btn primary" id="as-go" disabled>Analyser</button></div></div>`, () => {
     $("#as-ret").onclick = () => assistantCave(caveId);
-    const maj = () => { $("#as-vign").innerHTML = fichiers.map((f, i) => `<figure><img src="${URL.createObjectURL(f)}" alt="Photo ${i + 1}"><figcaption>${i + 1}</figcaption></figure>`).join(""); $("#as-n").textContent = fichiers.length ? `${fichiers.length} photo${fichiers.length > 1 ? "s" : ""}` : "Aucune photo"; $("#as-go").disabled = !fichiers.length; };
-    $("#as-f").onchange = (e) => { fichiers = [...fichiers, ...e.target.files].slice(0, 4); maj(); };
-    $("#as-go").onclick = () => analyserPhotosCave(caveId, fichiers, $("#as-ind").value.trim());
+    const maj = () => {
+      $("#as-vign").innerHTML = liste.map((p, i) => `<figure><img src="${esc(p.url)}" alt="Photo ${i + 1}"><figcaption>${i + 1}${i === 0 ? " · fond" : ""}</figcaption><button type="button" data-x="${i}" aria-label="Retirer la photo ${i + 1}">${ICA.x}</button></figure>`).join("");
+      $("#as-vign").querySelectorAll("[data-x]").forEach((b) => (b.onclick = () => { liste.splice(+b.dataset.x, 1); maj(); }));
+      $("#as-n").textContent = liste.length ? `${liste.length} photo${liste.length > 1 ? "s" : ""}` : "Aucune photo"; $("#as-go").disabled = !liste.length;
+      $("#as-drop").hidden = liste.length >= 4;
+    };
+    photosDeLaCave(caveId).then((l) => { if (l.length && !liste.length) { liste = l.slice(0, 4); maj(); } });
+    $("#as-f").onchange = (e) => { liste = [...liste, ...[...e.target.files].map((f) => ({ blob: f, url: URL.createObjectURL(f) }))].slice(0, 4); e.target.value = ""; maj(); };
+    $("#as-go").onclick = async () => {
+      $("#as-go").disabled = true;
+      const blobs = await Promise.all(liste.map(async (p) => p.blob || (await fetch(p.url)).blob()));
+      analyserPhotosCave(caveId, blobs, $("#as-ind").value.trim());
+    };
+    maj();
   });
+}
+// Ouvre directement l'analyse (après la création d'une cave avec des photos)
+function analyserDirect(caveId, blobs) {
+  modal(`<div class="as"></div>`, () => analyserPhotosCave(caveId, blobs, ""));
 }
 async function analyserPhotosCave(caveId, fichiers, indice) {
   const urls = fichiers.map((f) => URL.createObjectURL(f));
-  const z = $("#modal .as"); z.innerHTML = `<h2>Analyse de ta cave…</h2><div class="as-scan">${urls.map((u) => `<div class="as-sc"><img src="${u}" alt=""><i></i></div>`).join("")}</div><ol class="as-etapes"><li class="cur">Repérage des casiers</li><li>Comptage des places</li><li>Mesure des dimensions</li><li>Proposition du plan</li></ol>`;
-  const etapes = [...z.querySelectorAll(".as-etapes li")]; let e = 0; const tic = setInterval(() => { if (e < etapes.length - 1) { etapes[e].className = "ok"; etapes[++e].className = "cur"; } }, 1600);
+  const z = $("#modal .as"); z.innerHTML = `<h2>Cave regarde tes photos…</h2><div class="as-scan">${urls.map((u) => `<div class="as-sc"><img src="${u}" alt=""><i></i></div>`).join("")}</div><ol class="as-etapes"><li class="cur">Repérage des étagères et des casiers</li><li>Mesure de chaque rangement</li><li>Calcul des places</li><li>Placement sur les murs</li></ol>`;
+  const etapes = [...z.querySelectorAll(".as-etapes li")]; let e = 0; const tic = setInterval(() => { if (e < etapes.length - 1) { etapes[e].className = "ok"; etapes[++e].className = "cur"; } }, 3500);
   let res;
   try {
     await aideSession();
     if (enDemoLocale()) { AIDE.ppLocal++; await pause(4200); if (AIDE.ppLocal > 3) { clearInterval(tic); closeModal(); return modalSeuil({ code: "seuil", action: "plan-photo", raison: `${AIDE.ppLocal - 1} analyses de photos de cave en 24 h (seuil de démonstration : 3)` }); } res = JSON.parse(JSON.stringify(PP_DEMO)); }
-    else { const blobs = await Promise.all(fichiers.map((f) => compresser(f, 1600))); const images = await Promise.all(blobs.map(async (b) => ({ data: await b64(b), type: "image/jpeg" }))); res = await callFn("plan-photo", { images, indice }); }
-  } catch (err) { clearInterval(tic); if (err.info?.code === "seuil") return; z.innerHTML = `<h2>Analyse impossible</h2><p class="err">${esc(err.message)}</p><div class="dlg-foot"><button type="button" class="btn" id="as-ret2">Choisir un modèle à la place</button></div>`; $("#as-ret2").onclick = () => asModeles(caveId); return; }
-  clearInterval(tic); propositionPlan(caveId, res, urls);
+    else { const blobs = await Promise.all(fichiers.map((f) => compresser(f, 1600))); const images = await Promise.all(blobs.map(async (b) => ({ data: await b64(b), type: "image/jpeg" }))); res = await callFn("plan-photo", { images, indice, v: 2 }); }
+  } catch (err) { clearInterval(tic); if (err.info?.code === "seuil") return; z.innerHTML = `<h2>Analyse impossible</h2><p class="err">${esc(err.message)}</p><div class="dlg-foot"><button type="button" class="btn" id="as-ret1">Réessayer</button><button type="button" class="btn" id="as-ret2">Choisir un modèle</button></div>`; $("#as-ret1").onclick = () => asPhoto(caveId); $("#as-ret2").onclick = () => asModeles(caveId); return; }
+  clearInterval(tic);
+  if (!res.rangements?.length) { z.innerHTML = `<h2>Je ne vois aucun rangement</h2><p class="muted">Prends le mur de face, avec la lumière allumée, et un peu de recul.</p><div class="dlg-foot"><button type="button" class="btn" id="as-ret2">Choisir un modèle</button><button type="button" class="btn primary" id="as-ret1">Reprendre des photos</button></div>`; $("#as-ret1").onclick = () => asPhoto(caveId); $("#as-ret2").onclick = () => asModeles(caveId); return; }
+  propositionPlan(caveId, res, urls);
 }
 function propositionPlan(caveId, res, urls) {
-  const L = res.rangements.map((r) => ({ ...r, on: true }));
+  const L = res.rangements.map((r, i) => ({ ...r, quantite: 1, on: true, c: PP_COUL[i % PP_COUL.length] }));
+  let ouvert = -1, sel = -1;
   const z = $("#modal .as");
+  const cap = (r) => capAs(r);
   const dessiner = () => {
-    const tot = L.filter((r) => r.on).reduce((s, r) => s + capAs(r) * (r.quantite || 1), 0);
-    z.innerHTML = `<button type="button" class="btn-link as-ret" id="as-ret">← Reprendre des photos</button><div class="eyebrow">Proposition</div><h2>Voici ce que je vois</h2><p class="muted" style="margin:0">${esc(res.resume || "")}${enDemoLocale() ? " <i>(analyse de démonstration)</i>" : ""}</p>
-      <div class="as-prop">${L.map((r, i) => `<div class="as-pc ${r.on ? "" : "off"}" data-i="${i}"><div class="as-vis">${miniRg(r)}</div><div class="as-pf">
-        <div class="row" style="justify-content:space-between;gap:6px"><input class="as-nom" value="${esc(r.nom)}" aria-label="Nom"><label class="as-sw"><input type="checkbox" ${r.on ? "checked" : ""}> Garder</label></div>
-        <div class="as-conf"><i style="width:${r.confiance}%;background:${r.confiance >= 75 ? "var(--up)" : r.confiance >= 55 ? "var(--mature)" : "var(--down)"}"></i><span>${r.confiance >= 75 ? "Sûr" : r.confiance >= 55 ? "À vérifier" : "Incertain"}</span></div>
-        <div class="as-ch"><label>Forme<select data-c="forme">${Object.entries(FORMES).map(([k, l]) => `<option value="${k}" ${r.forme === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label>Rangées<input type="number" min="1" max="60" data-c="lignes" value="${r.lignes}"></label><label>Colonnes<input type="number" min="1" max="60" data-c="colonnes" value="${r.colonnes}"></label><label>Nombre<input type="number" min="1" max="30" data-c="quantite" value="${r.quantite || 1}"></label></div>
-        <small class="muted">${capAs(r) * (r.quantite || 1)} places${r.remarque ? " · " + esc(r.remarque) : ""}</small></div></div>`).join("")}</div>
+    const act = L.filter((r) => r.on), tot = act.reduce((s, r) => s + cap(r), 0);
+    const boites = (p) => L.map((r, i) => (r.photo || 1) === p && r.boite && r.boite[2] > 0 ? `<button type="button" class="pp-b ${r.on ? "" : "off"} ${sel === i ? "sel" : ""}" data-b="${i}" style="--c:${r.c};left:${r.boite[0] / 10}%;top:${r.boite[1] / 10}%;width:${r.boite[2] / 10}%;height:${r.boite[3] / 10}%" aria-label="${esc(r.nom)}"><span>${i + 1}</span></button>` : "").join("");
+    z.innerHTML = `<button type="button" class="btn-link as-ret" id="as-ret">← Reprendre des photos</button>
+      <h2>J'ai trouvé ${L.length} rangement${L.length > 1 ? "s" : ""}</h2><p class="muted" style="margin:0">${esc(res.resume || "")}${enDemoLocale() ? " <i>(analyse de démonstration)</i>" : ""}</p>
+      <div class="pp-phs">${urls.map((u, p) => `<div class="pp-ph"><img src="${u}" alt="Photo ${p + 1}">${boites(p + 1)}</div>`).join("")}</div>
+      <p class="pp-aide">Vérifie le nombre de bouteilles de chaque rangement. Touche « Modifier » pour changer le reste.</p>
+      <div class="pp-liste">${L.map((r, i) => { const [la, lb] = ppChamps(r); return `<div class="pp-c ${r.on ? "" : "off"} ${sel === i ? "sel" : ""}" data-i="${i}" style="--c:${r.c}">
+        <div class="pp-h"><span class="pp-n">${i + 1}</span><div class="pp-t"><b>${esc(r.nom)}</b><small>${esc(ppLib(r))}${r.confiance < 60 ? ` <em class="pp-v">À vérifier</em>` : ""}</small></div>
+          <label class="pp-sw" title="${r.on ? "Garder" : "Ignorer"}"><input type="checkbox" ${r.on ? "checked" : ""} aria-label="Garder ${esc(r.nom)}"><i></i></label></div>
+        ${r.on ? `<div class="pp-q"><button type="button" data-d="-1" aria-label="Moins">−</button><span><b>${cap(r)}</b> bouteille${cap(r) > 1 ? "s" : ""}</span><button type="button" data-d="1" aria-label="Plus">+</button><button type="button" class="btn-link pp-mod">${ouvert === i ? "Fermer" : "Modifier"}</button></div>` : ""}
+        ${r.on && r.remarque ? `<small class="muted pp-rem">${esc(r.remarque)}</small>` : ""}
+        ${r.on && ouvert === i ? `<div class="pp-det"><div class="as-vis">${miniRg(r)}</div>
+          <label>Nom<input class="as-nom" data-c="nom" value="${esc(r.nom)}"></label>
+          <label>Type<select data-c="forme">${Object.entries(FORMES).map(([k, l]) => `<option value="${k}" ${r.forme === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <div class="pp-2"><label>${la}<input type="number" inputmode="numeric" min="1" max="60" data-c="lignes" value="${r.lignes}"></label><label>${lb}<input type="number" inputmode="numeric" min="1" max="80" data-c="colonnes" value="${r.colonnes}"></label></div>
+          <div class="pp-2"><label>Largeur (cm)<input type="number" inputmode="numeric" min="10" max="400" data-c="largeur_m" value="${Math.round(r.largeur_m * 100)}"></label><label>Hauteur (cm)<input type="number" inputmode="numeric" min="8" max="300" data-c="hauteur_m" value="${Math.round(r.hauteur_m * 100)}"></label></div></div>` : ""}
+      </div>`; }).join("")}</div>
+      <button type="button" class="btn pp-plus" id="pp-plus">+ Ajouter un rangement oublié</button>
       ${(res.conseils || []).length ? `<div class="note">${res.conseils.map(esc).join(" · ")}</div>` : ""}
-      <div class="as-bas"><span><b>${L.filter((r) => r.on).length} rangements</b> · ${tot} places</span><button type="button" class="btn primary" id="as-ok">Construire ma cave</button></div>`;
+      <div class="as-bas"><span><b>${act.length} rangement${act.length > 1 ? "s" : ""}</b> · ${tot} places</span><button type="button" class="btn primary" id="as-ok" ${act.length ? "" : "disabled"}>Construire ma cave</button></div>`;
     $("#as-ret").onclick = () => asPhoto(caveId);
-    z.querySelectorAll(".as-pc").forEach((d) => { const r = L[+d.dataset.i];
-      d.querySelector(".as-nom").oninput = (e) => (r.nom = e.target.value);
-      d.querySelector(".as-sw input").onchange = (e) => { r.on = e.target.checked; dessiner(); };
-      d.querySelectorAll("[data-c]").forEach((x) => (x.onchange = () => { r[x.dataset.c] = x.dataset.c === "forme" ? x.value : Math.max(1, +x.value || 1); if (x.dataset.c === "forme") r.type = x.value === "vrac" ? "vrac" : r.type === "vrac" ? "grille" : r.type; dessiner(); })); });
-    $("#as-ok").onclick = () => { const rows = []; L.filter((r) => r.on).forEach((r) => { for (let k = 0; k < (r.quantite || 1); k++) rows.push({ nom: (r.quantite || 1) > 1 ? `${r.nom} ${k + 1}` : r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, largeur_m: r.largeur_m, hauteur_m: r.hauteur_m }); }); creerRangements(caveId, rows); };
+    const choisir = (i, defiler) => { sel = sel === i ? -1 : i; dessiner(); if (defiler && sel >= 0) z.querySelector(`.pp-c[data-i="${i}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    z.querySelectorAll("[data-b]").forEach((b) => (b.onclick = () => choisir(+b.dataset.b, true)));
+    z.querySelectorAll(".pp-c").forEach((d) => { const i = +d.dataset.i, r = L[i];
+      d.querySelector(".pp-h").onclick = (e) => { if (!e.target.closest(".pp-sw")) choisir(i); };
+      d.querySelector(".pp-sw input").onchange = (e) => { r.on = e.target.checked; if (!r.on && ouvert === i) ouvert = -1; dessiner(); };
+      d.querySelectorAll("[data-d]").forEach((b) => (b.onclick = () => { r.colonnes = Math.max(1, Math.min(80, r.colonnes + +b.dataset.d)); r.confiance = Math.max(r.confiance, 75); dessiner(); }));
+      d.querySelector(".pp-mod")?.addEventListener("click", () => { ouvert = ouvert === i ? -1 : i; sel = i; dessiner(); });
+      d.querySelectorAll("[data-c]").forEach((x) => (x.onchange = () => {
+        const c = x.dataset.c;
+        if (c === "nom") r.nom = x.value.trim() || r.nom;
+        else if (c === "forme") { r.forme = x.value; r.type = x.value === "etagere" ? "etagere" : x.value === "vrac" ? "vrac" : x.value === "losange" ? "losange" : "grille"; }
+        else if (c === "largeur_m" || c === "hauteur_m") r[c] = Math.max(0.08, (+x.value || 0) / 100);
+        else r[c] = Math.max(1, +x.value || 1);
+        r.confiance = Math.max(r.confiance, 75); dessiner();
+      }));
+    });
+    $("#pp-plus").onclick = () => { L.push({ nom: `Étagère ${L.length + 1}`, type: "etagere", forme: "etagere", lignes: 1, colonnes: 10, largeur_m: 0.9, hauteur_m: 0.35, quantite: 1, confiance: 100, photo: 1, remarque: "", on: true, c: PP_COUL[L.length % PP_COUL.length] }); ouvert = sel = L.length - 1; dessiner(); z.querySelector(".pp-c:last-of-type")?.scrollIntoView({ block: "center", behavior: "smooth" }); };
+    $("#as-ok").onclick = () => {
+      const rows = L.filter((r) => r.on).map((r) => ({ nom: r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, largeur_m: +r.largeur_m.toFixed(2), hauteur_m: +r.hauteur_m.toFixed(2),
+        _mur: PP_MURS[(r.photo || 1) - 1] || "N", _x: r.x_m >= 0 ? r.x_m : null, _y: r.y_m >= 0 ? r.y_m : null, _murL: (res.murs || []).find((m) => m.photo === (r.photo || 1))?.largeur_m }));
+      creerRangements(caveId, rows, false, res.style);
+    };
   };
   dessiner();
 }
-/* Démo : une cave vide pour essayer l'assistant */
+/* Démo : créer une cave comme dans l'appli (nom, type, photos), puis analyse directe des photos */
 function nouvelleCaveDemo() {
-  const id = crypto.randomUUID(); S.d.caves.push({ id, nom: "Ma nouvelle cave", lieu: "", plan: { ...PLAN_DEF }, created_at: new Date().toISOString() });
-  S.ui.cave = id; S.ui.mode = "3d"; go("vins"); setTimeout(() => assistantCave(id), 250);
+  let photos = [];
+  modal(`<div class="as"><h2>Nouvelle cave</h2>
+    <label class="f wide">Nom<input id="nd-n" value="Ma nouvelle cave"></label>
+    <label class="f wide">Type de cave<select id="nd-t">${Object.entries(STYLES_CAVE).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
+    <div class="f wide"><span>Photos de la cave <small class="muted">(facultatif)</small></span><div class="as-vign" id="nd-v"></div>
+      <label class="btn sm ph-add"><input type="file" id="nd-f" accept="image/*" multiple hidden>+ Ajouter des photos</label>
+      <small class="muted">Un mur par photo, de face. Cave s'en sert pour reconnaître tes étagères et tes casiers.</small></div>
+    <div class="dlg-foot"><button class="btn" value="x" formnovalidate>Annuler</button><button type="button" class="btn primary" id="nd-ok">Créer la cave</button></div></div>`, () => {
+    const maj = () => ($("#nd-v").innerHTML = photos.map((b, i) => `<figure><img src="${URL.createObjectURL(b)}" alt=""><figcaption>${i + 1}</figcaption></figure>`).join(""));
+    $("#nd-f").onchange = (e) => { photos = [...photos, ...e.target.files].slice(0, 4); e.target.value = ""; maj(); $("#nd-ok").textContent = photos.length ? "Créer et analyser" : "Créer la cave"; };
+    $("#nd-ok").onclick = () => {
+      const sty = $("#nd-t").value, id = crypto.randomUUID();
+      S.d.caves.push({ id, nom: $("#nd-n").value.trim() || "Ma nouvelle cave", lieu: "", plan: { ...PLAN_TYPE[sty], style: sty }, created_at: new Date().toISOString() });
+      S.ui.cave = id; S.ui.mode = "3d"; go("vins");
+      if (photos.length && sty !== "armoire") { (S.photosDemo ??= {})[id] = photos; setTimeout(() => analyserDirect(id, photos), 250); }
+      else setTimeout(() => assistantCave(id), 250);
+    };
+  });
 }

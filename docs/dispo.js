@@ -67,6 +67,16 @@ export function geometrie(forme, w, h, nlF = 0, ncF = 0) {
     for (let l = 1; l <= nl; l++) for (let c = 1; c <= nc; c++) slots.push({ x: -iw / 2 + ((c - 0.5) * iw) / nc, y: ih / 2 - (l * ih) / nl + 0.04, l, c });
     return { iw, ih, traits, slots, comps: nl };
   }
+  if (forme === "etagere") {
+    // Étagère ouverte (planche, dalle, tablette) : bouteilles couchées côte à côte, couches empilées depuis la planche
+    const nc = Math.max(1, ncF || Math.round(iw / 0.085)), nl = Math.max(1, nlF || 1);
+    const r = Math.min(BR, iw / (2 * nc)), pas = nc > 1 ? (iw - 2 * r) / (nc - 1) : 0;
+    for (let l = 0; l < nl; l++) {
+      const dec = l % 2 ? Math.min(pas / 2, r) : 0, y = -ih / 2 + r + l * r * 1.74;
+      for (let c = 0; c < nc; c++) slots.push({ x: nc > 1 ? Math.min(iw / 2 - r, -iw / 2 + r + c * pas + dec) : 0, y, r, l: l + 1, c: c + 1 });
+    }
+    return { iw, ih, traits, slots, comps: nl };
+  }
   // Compartiments du casier : triangles d'une croix ou d'une diagonale, cases, colonnes de vrac, losanges.
   const comps = [];
   const boite = (x, y, r, x0, x1, y0, y1) => x >= x0 + r - 1e-6 && x <= x1 - r + 1e-6 && y >= y0 + r - 1e-6 && y <= y1 - r + 1e-6;

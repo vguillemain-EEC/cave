@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=30";
+import { disposition, PROF, urgence, URGENCE, geometrie } from "./dispo.js?v=31";
 
 const CAPS = { rouge: 0x7b1e3a, blanc: 0xe8d9a8, rose: 0xe59aa6, effervescent: 0xd9b45a, liquoreux: 0xc98a2b, autre: 0x8a8f99 };
 const VERRE = { rouge: 0x1d2a1a, blanc: 0x5d6b33, rose: 0xd8a3a0, effervescent: 0x22301c, liquoreux: 0x8a5a1c, autre: 0x2a2a2a };
@@ -192,7 +192,8 @@ export function monter(container, ctx) {
     const mural = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: fresque(imgFond, W, H, pierreux ? null : (c) => matMur.color.copy(new THREE.Color(0xece9e3).lerp(c, 0.55))), roughness: 0.9 }));
     mural.rotation.y = Math.PI; mural.position.set(W / 2, H / 2, L - 0.003); mural.receiveShadow = true; scene.add(mural);
   }
-  const piece = new THREE.Mesh(new THREE.BoxGeometry(W, H, L), pierreux ? [matMur, matMur, cache, matMur, matMur, matMur] : matMur); piece.position.set(W / 2, H / 2, L / 2); piece.receiveShadow = true; scene.add(piece);
+  // Pas de face basse : le sol est dessiné à part (sinon les deux se chevauchent et clignotent)
+  const piece = new THREE.Mesh(new THREE.BoxGeometry(W, H, L), [matMur, matMur, pierreux ? cache : matMur, cache, matMur, matMur]); piece.position.set(W / 2, H / 2, L / 2); piece.receiveShadow = true; scene.add(piece);
   if (pierreux) {
     // Voûte en berceau au-dessus des murs
     const voute = new THREE.Mesh(new THREE.CylinderGeometry(W / 2, W / 2, L, 32, 1, true, Math.PI / 2, Math.PI), new THREE.MeshStandardMaterial({ map: pierre(W * 1.5, L / 1.1), roughness: 1, side: THREE.BackSide }));
@@ -215,6 +216,7 @@ export function monter(container, ctx) {
   const pin = texture("img/pin.jpg", 1, 1);
   const matBois = new THREE.MeshStandardMaterial({ map: pin, color: 0xffffff, roughness: 0.75 });
   const matFond = new THREE.MeshStandardMaterial({ map: pin, color: 0xd9c2a0, roughness: 0.85 });
+  const matBeton = new THREE.MeshStandardMaterial({ color: 0xb9b0a3, roughness: 0.95 });
   const cliquables = [], boites = [];
   const modules = new Map();
   const panneau = (g, w, h, d, x, y, z, rz = 0, mat = matBois) => {
@@ -227,10 +229,15 @@ export function monter(container, ctx) {
   const taquets = []; // [groupe, x, y, z] des taquets de grille
   for (const d of disp) {
     const { r, w, h } = d; const g = new THREE.Group(); g.position.set(d.x, d.y, d.z); g.rotation.y = d.rot;
+    if (r.forme === "etagere") {
+      // Étagère ouverte : une simple planche (béton dans une cave en pierre, bois sinon), les bouteilles posées dessus
+      panneau(g, w, 0.05, PROF + 0.06, 0, -h / 2 + EP - 0.025, 0.03, 0, style === "pierre" ? matBeton : matBois);
+    } else {
     // Caisson : fond, côtés, dessus, dessous
     panneau(g, w, h, EP, 0, 0, -PROF / 2 + EP / 2, 0, matFond);
     panneau(g, EP, h, PROF, -w / 2 + EP / 2, 0, 0); panneau(g, EP, h, PROF, w / 2 - EP / 2, 0, 0);
     panneau(g, w, EP, PROF, 0, h / 2 - EP / 2, 0); panneau(g, w, EP, PROF, 0, -h / 2 + EP / 2, 0);
+    }
     const iw = w - 2 * EP, ih = h - 2 * EP;
     const forme = r.forme || (r.type === "losange" ? "losange" : ["vrac", "caisse"].includes(r.type) ? "vrac" : "grille");
     // Géométrie physique (d'après les photos), indépendante de la numérotation ligne/colonne de l'inventaire
@@ -298,6 +305,8 @@ export function monter(container, ctx) {
         if (dedans(x, y, 0.03)) slots.push({ x, y });
       }
       slots.sort((p, q) => p.y - q.y || Math.abs(p.x) - Math.abs(q.x));
+    } else if (forme === "etagere") {
+      // places calculées plus bas par geometrie()
     } else {
       // Vrac : caisson ouvert, coupé en deux s'il est large
       const nb = iw >= 0.46 && forme !== "clayette" ? 2 : 1;
@@ -309,7 +318,7 @@ export function monter(container, ctx) {
     { const gg = ["vrac", "caisse"].includes(r.type) ? geometrie(forme, w, h) : geometrie(forme, w, h, r.lignes, r.colonnes); slots.length = 0; slots.push(...gg.slots); }
     if (!slots.length) slots.push({ x: 0, y: -ih / 2 + BR });
     // Étiquette verte
-    const tag = etiquette(r.nom.replace(/^Casier\s*/i, "")); tag.position.set(-w / 2 + 0.06, -h / 2 + EP + 0.02, PROF / 2 + 0.002); g.add(tag);
+    const tag = etiquette(r.nom.replace(/^Casier\s*/i, "")); if (r.forme === "etagere") tag.position.set(-w / 2 + 0.06, -h / 2 + EP - 0.025, PROF / 2 + 0.062); else tag.position.set(-w / 2 + 0.06, -h / 2 + EP + 0.02, PROF / 2 + 0.002); g.add(tag);
     // Zone cliquable invisible
     const hit = new THREE.Mesh(new THREE.BoxGeometry(w, h, PROF), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.module = r; g.add(hit); cliquables.push(hit); boites.push(hit);
     scene.add(g); g.updateMatrixWorld(true);
