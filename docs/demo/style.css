@@ -755,3 +755,27 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .sc-act{flex-wrap:wrap}
 .sc-astuce{margin:8px 0 0;font-size:12.5px;color:var(--muted);background:var(--sunk);border-radius:10px;padding:8px 10px}
 .cote-live{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--wine-soft);margin:10px 0}
+
+/* Scan : comme l'appareil photo du téléphone, les boutons ne bougent jamais */
+.sc-vf{max-height:min(46vh,420px);margin:0 auto}
+.sc-etapes{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:3}
+.sc-etapes span{background:rgba(0,0,0,.55);color:#fff;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700;white-space:nowrap;opacity:.75}
+.sc-etapes span small{font-weight:500;opacity:.8}
+.sc-etapes span.cur{background:var(--wine);opacity:1}
+.sc-etapes span.fait{background:#2f7d43;opacity:1}
+.sc-consigne{position:absolute;left:12px;right:12px;top:48px;text-align:center;color:#fff;font-weight:700;font-size:15px;text-shadow:0 1px 6px rgba(0,0,0,.8);z-index:3}
+.sc-prev{position:absolute;left:10px;bottom:10px;display:flex;gap:6px;z-index:3}
+.sc-prev figure{position:relative;margin:0}
+.sc-prev img{width:52px;height:68px;object-fit:cover;border-radius:8px;border:2px solid #fff;display:block}
+.sc-prev figcaption{position:absolute;left:0;right:0;bottom:2px;text-align:center;color:#fff;font-size:10px;font-weight:800;text-shadow:0 1px 3px #000}
+.sc-prev button{position:absolute;right:-7px;top:-7px;width:22px;height:22px;border:0;border-radius:50%;background:#e5372b;color:#fff;line-height:1;padding:0;font-size:15px}
+.sc-barre{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin-top:12px}
+.sc-g{display:flex;gap:6px;flex-wrap:wrap}
+.sc-c{display:flex;flex-direction:column;align-items:center;gap:4px}.sc-c small{font-weight:700;font-size:12px}
+.sc-d{display:flex;justify-content:flex-end}
+.sc-shut{width:72px;height:72px;border-radius:50%;border:4px solid var(--wine);background:transparent;padding:4px;cursor:pointer}
+.sc-shut i{display:block;width:100%;height:100%;border-radius:50%;background:var(--wine);transition:transform .1s}
+.sc-shut:active i{transform:scale(.85)}.sc-shut:disabled{opacity:.35}
+.sc-go{white-space:nowrap}
+.sc-vf .vf-txt{bottom:auto;top:38%;background:none;padding:0 20px}
+body:has(.sc-barre) .aide-fab{display:none}
