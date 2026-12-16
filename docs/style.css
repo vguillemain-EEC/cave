@@ -754,3 +754,4 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .sc-prev button{position:absolute;right:4px;top:4px;width:24px;height:24px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;line-height:1;padding:0;font-size:16px}
 .sc-act{flex-wrap:wrap}
 .sc-astuce{margin:8px 0 0;font-size:12.5px;color:var(--muted);background:var(--sunk);border-radius:10px;padding:8px 10px}
+.cote-live{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--wine-soft);margin:10px 0}

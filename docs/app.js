@@ -656,20 +656,34 @@ async function reevaluerTout() {
 }
 
 // Quand wineapi.io n'a aucun prix : estimation de la valeur de marché par Claude (affichée comme « Estimation »)
+// Enregistre une cote (prix estimé ou relevé chez les cavistes) sur un vin
+async function appliquerCote(v, c) {
+  const prix = Math.round(+c?.prix * 100) / 100; if (!v || !(prix > 0)) return false;
+  const src = c.source || "Estimation Claude", web = (c.sources || []).filter((s) => s.prix > 0);
+  const detail = `${c.note || "Estimation"} · fourchette ${eur(c.min)} – ${eur(c.max)} · confiance ${c.confiance || "moyenne"}`.slice(0, 300);
+  await q(sb.from(T("prix")).insert({ vin_id: v.id, source: src, detail, prix, devise: "EUR", releve_le: new Date().toISOString() }));
+  const vs = web.length ? web.slice(0, 5).map((s) => ({ source: s.site, detail: "Caviste en ligne", prix: s.prix, devise: "EUR", url: s.url, auto: true })) : [{ source: src, detail, prix, devise: "EUR" }];
+  await q(sb.from(T("vins")).update({ valeur_unitaire: prix, valeur_maj: new Date().toISOString(), valeur_sources: vs }).eq("id", v.id));
+  await journal("reevaluation", v, 0, web.length ? `Cote ${eur(prix)} relevée chez ${web.length} caviste${web.length > 1 ? "s" : ""} en ligne` : `Estimation ${eur(prix)} (wineapi.io sans prix pour ce vin)`, prix);
+  return true;
+}
+// Dès que l'étiquette est lue, le prix est cherché en même temps que tu vérifies la fiche
+function coteEnFond(r) {
+  const et = r?.etiquette || {}, wa = depuisWineapi(r?.wineapi), val = (k) => et[k]?.valeur ?? wa[k] ?? "";
+  if (!val("domaine") && !val("cuvee")) return null;
+  SCAN.coteCle = `${String(val("domaine")).trim().toLowerCase()}|${String(val("millesime") || "").trim()}`;
+  const ligne = ["scan", val("domaine"), val("cuvee"), val("millesime"), val("appellation") || val("region"), val("couleur"), val("conditionnement") || "75 cl"].map((x) => x ?? "").join(" | ");
+  const p = callFn("cote", { vins: [ligne] }).then((x) => (x?.cotes || []).find((c) => String(c.id).trim() === "scan") || null).catch(() => null);
+  p.then((c) => { SCAN.coteVal = c; const z = $("#cote-live"); if (z) z.innerHTML = coteTxt(c); });
+  return p;
+}
+const coteTxt = (c) => c && +c.prix > 0 ? `<b>Valeur estimée : ${eur(+c.prix)}</b> <span class="muted">· ${(c.sources || []).length ? `relevée chez ${(c.sources || []).length} caviste${(c.sources || []).length > 1 ? "s" : ""} en ligne` : "estimation"}</span>` : `<span class="muted">Prix non trouvé : il sera estimé plus tard.</span>`;
 async function estimerClaude(vins, progres = null) {
   let ok = 0, faits = 0; const lots = []; for (let i = 0; i < vins.length; i += 15) lots.push(vins.slice(i, i + 15));
   // Lots de 15 traités 3 par 3 en parallèle : les premiers prix arrivent en quelques secondes
   const traiter = async (lot) => {
     const r = await callFn("cote", { vins: lot.map((v) => [v.id, v.domaine, v.cuvee, v.millesime, v.appellation ?? v.region, v.couleur, v.conditionnement || "75 cl"].map((x) => x ?? "").join(" | ")) });
-    for (const c of r?.cotes || []) {
-      const v = lot.find((x) => x.id === c.id), prix = Math.round(+c.prix * 100) / 100; if (!v || !(prix > 0)) continue;
-      const src = c.source || "Estimation Claude", web = (c.sources || []).filter((s) => s.prix > 0);
-      const detail = `${c.note || "Estimation"} · fourchette ${eur(c.min)} – ${eur(c.max)} · confiance ${c.confiance || "moyenne"}`.slice(0, 300);
-      await q(sb.from(T("prix")).insert({ vin_id: v.id, source: src, detail, prix, devise: "EUR", releve_le: new Date().toISOString() }));
-      const vs = web.length ? web.slice(0, 5).map((s) => ({ source: s.site, detail: "Caviste en ligne", prix: s.prix, devise: "EUR", url: s.url, auto: true })) : [{ source: src, detail, prix, devise: "EUR" }];
-      await q(sb.from(T("vins")).update({ valeur_unitaire: prix, valeur_maj: new Date().toISOString(), valeur_sources: vs }).eq("id", v.id));
-      await journal("reevaluation", v, 0, web.length ? `Cote ${eur(prix)} relevée chez ${web.length} caviste${web.length > 1 ? "s" : ""} en ligne` : `Estimation ${eur(prix)} (wineapi.io sans prix pour ce vin)`, prix); ok++;
-    }
+    for (const c of r?.cotes || []) { const v = lot.find((x) => x.id === c.id); if (v && (await appliquerCote(v, c))) ok++; }
     faits += lot.length; if (progres) await progres(faits, vins.length);
   };
   for (let i = 0; i < lots.length; i += 3) await Promise.all(lots.slice(i, i + 3).map((l) => traiter(l).catch((e) => console.warn(e))));
@@ -1749,7 +1763,7 @@ async function analyser() {
   } catch (e) { attente(null); etat.innerHTML = `<p class="err">Analyse impossible : ${esc(e.message)}. Tu peux passer en saisie manuelle.</p>`; $("#go").disabled = false; }
 }
 function scanVin(i) {
-  SCAN.idx = i; const v = SCAN.tous[i]; SCAN.res = v;
+  SCAN.idx = i; const v = SCAN.tous[i]; SCAN.res = v; SCAN.coteVal = undefined; SCAN.coteP = S.demo || window.CAVE_DEMO ? null : coteEnFond(v);
   const ph = (v.photos || []).map((k) => SCAN.blobsTous?.[k]).filter(Boolean);
   SCAN.blobs = SCAN.tous.length > 1 ? ph : SCAN.blobsTous;
 }
@@ -1778,6 +1792,7 @@ function formulaireAjout(z) {
       ${SCAN.mode === "saisie" && !SCAN.res ? `<div class="form">${CHAMPS.slice(0, 11).map(([k, l, t]) => `<label class="f">${l}${champInput(k, t, "", "n")}</label>`).join("")}</div>` :
       `<div class="cmp4"><div class="cmpr h"><div>Champ</div><div>Étiquette</div><div>${esc(r.source || (r.wineapi ? "wineapi.io" : "Sources"))}</div><div>Valeur retenue</div></div>${lignes}</div>
       <div class="src">Sources :${r.sources?.etiquette ? `<span class="s">${esc(r.sources.etiquette)}</span>` : ""}${r.wineapi ? `<span class="s">wineapi.io${r.wineapi_confiance ? " · confiance " + Math.round(r.wineapi_confiance * (r.wineapi_confiance <= 1 ? 100 : 1)) + " %" : ""}</span>` : `<span>· vin non trouvé sur wineapi.io</span>`}${r.source ? `<span class="s">${esc(r.source)}</span>` : ""}</div>
+      ${SCAN.coteP ? `<div class="cote-live" id="cote-live">${SCAN.coteVal !== undefined ? coteTxt(SCAN.coteVal) : `<span class="spin"></span> <span class="muted">Recherche du prix en cours… tu peux vérifier la fiche en attendant.</span>`}</div>` : ""}
       <div class="note">L'étiquette fait foi : en cas d'écart, la valeur lue est proposée par défaut. Tu peux tout corriger.</div>`}
       <h2>Garde</h2><div class="form">${garde.map(([k, l]) => `<label class="f">${l}${champInput(k, "garde", es[k], "n")}</label>`).join("")}</div>
       ${es.apogee_debut ? `<div class="src">Source : <span class="s">${esc(r.sources?.estimation || "Estimation Claude")}</span></div>` : ""}
@@ -1832,7 +1847,10 @@ async function enregistrerScan() {
     await journal("entree", vin, n, `${SCAN.mode === "etiquette" ? "Scan" : SCAN.mode === "saisie" ? "Saisie" : "Recherche"} · ${places[0]?.rangement_id ? emplacementTxt({ ...places[0], statut: "en_cave" }) : "non rangée"}${row.fournisseur ? " · " + row.fournisseur : ""}`, row.prix_achat ? row.prix_achat * n : null);
     // Prix estimé tout de suite (mémoire de Claude, vérifiée chez les cavistes en ligne pour les vins chers)
     let estime = "";
-    if (row.valeur_unitaire == null) { btn.innerHTML = '<span class="spin"></span> Estimation du prix…'; attente("Estimation du prix", "Recherche chez les cavistes en ligne · merci de patienter"); try { if (await estimerClaude([vin])) estime = " · valeur estimée"; } catch (er) { console.warn(er); } finally { attente(null); } }
+    // Prix déjà cherché pendant la vérification de la fiche (si le domaine et le millésime n'ont pas été changés)
+    const pret = row.valeur_unitaire == null && SCAN.coteP && SCAN.coteCle === `${String(row.domaine || "").trim().toLowerCase()}|${String(row.millesime || "").trim()}` ? SCAN.coteP : null;
+    if (pret) { if (SCAN.coteVal === undefined) { btn.innerHTML = '<span class="spin"></span> Prix presque prêt…'; attente("Prix presque prêt", "La recherche lancée au scan se termine"); } try { const c = await pret; if (await appliquerCote(vin, c)) estime = " · valeur estimée"; } catch (er) { console.warn(er); } finally { attente(null); } }
+    else if (row.valeur_unitaire == null) { btn.innerHTML = '<span class="spin"></span> Estimation du prix…'; attente("Estimation du prix", "Recherche chez les cavistes en ligne · merci de patienter"); try { if (await estimerClaude([vin])) estime = " · valeur estimée"; } catch (er) { console.warn(er); } finally { attente(null); } }
     toast(`${n} bouteille${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}${estime}.`);
     await charger();
     if (vinSuivant()) return;
