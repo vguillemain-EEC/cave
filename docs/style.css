@@ -781,18 +781,45 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 body:has(.sc-barre) .aide-fab{display:none}
 
 /* Scan : ce qu'il reste à vérifier ou à compléter */
-.a-faire{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:var(--sunk);border:1px solid var(--line);margin:4px 0 10px}
-.a-faire b{font-size:13px;margin-right:4px}.af-v{color:#d9772f}.af-m{color:#E72B78}
-.af-c{border:1px solid currentColor;background:transparent;border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:600;margin:2px 4px 2px 0;cursor:pointer}
-.af-c.v{color:#d9772f}.af-c.m{color:#E72B78}
-.af-c.ok{color:var(--up);text-decoration:line-through;opacity:.7}
-.cmpr.verif{box-shadow:inset 4px 0 0 #F1865A;background:rgba(241,134,90,.08)}
-.cmpr.manque{box-shadow:inset 4px 0 0 #E72B78;background:rgba(231,43,120,.08)}
-.etat-b{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;color:#fff;background:#E72B78}
+.a-faire{position:sticky;top:8px;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface);border:2px solid #E72B78;box-shadow:0 8px 20px rgba(0,0,0,.25);margin:4px 0 10px}
+.a-faire .af-l{display:flex;flex-direction:column;min-width:0}.a-faire b{font-size:15px}.a-faire small{color:var(--muted);font-size:12.5px}
+.a-faire.fini{border-color:var(--up)}.a-faire.fini b{color:var(--up)}
+.cmpr.verif,.cmpr.manque{margin:8px 0;padding:10px 12px!important;border-radius:14px;border:2px solid #F1865A;background:rgba(241,134,90,.07)}
+.cmpr.manque{border-color:#E72B78;background:rgba(231,43,120,.06)}
+.cmpr.regle{border:2px solid var(--up)!important;border-radius:14px;padding:10px 12px!important;margin:8px 0;background:transparent}
+.cmpr.regle .fx,.cmpr.regle .etat-b{display:none}
+.cmpr.regle .fx-h::after{content:"✓ ok";color:var(--up);font-weight:700;font-size:12px;margin-left:auto}
+.cmpr.verif .w,.cmpr.manque .w,.cmpr.regle .w{display:none}
+.fx-h{display:flex;align-items:center;gap:8px;grid-column:1/-1}.fx-h b{font-size:15px}
+.fx{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;margin:2px 0 4px}
+.fx-t{font-size:12.5px;color:var(--muted)}
+.fx-ch{display:flex;gap:8px;flex-wrap:wrap}
+.fx-ch button{flex:1 1 140px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1.5px solid var(--line);background:var(--surface);color:var(--fg);border-radius:12px;padding:8px 10px;font-weight:600;font-size:14px;cursor:pointer}
+.fx-ch button small{font-size:11px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.fx-ch button.on{border-color:#E72B78;background:rgba(231,43,120,.1)}
+.etat-b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;color:#fff;background:#E72B78;white-space:nowrap}
 .cmpr.verif .etat-b{background:#d9772f}
+label.a-compl{outline:2px solid #E72B78;outline-offset:4px;border-radius:10px}
+.clignote{animation:clig 1.2s ease}@keyframes clig{0%,100%{box-shadow:none}40%{box-shadow:0 0 0 6px rgba(231,43,120,.45)}}
+.cmpr .l[hidden]{display:none!important}
 
 /* Bouton d'aide : rond net, couleurs de la charte, se range au défilement */
 .aide-fab{background:linear-gradient(135deg,#E72B78,#7B1E3A);color:#fff;border:2px solid rgba(255,255,255,.9);box-shadow:0 6px 16px rgba(0,0,0,.28);transition:transform .25s,opacity .25s}
 .aide-fab svg{width:22px;height:22px;flex:none}
 .aide-fab.cache{transform:translateY(130%);opacity:0;pointer-events:none}
 @media (max-width:760px){.aide-fab{width:50px;height:50px;padding:0;justify-content:center;right:max(14px,env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}}
+
+/* 3D sur téléphone : la fiche du vin reste visible en bas de l'écran, sans défiler */
+@media (max-width:760px){
+.s3d-wrap .carte3d{position:fixed;left:10px;right:10px;bottom:calc(74px + env(safe-area-inset-bottom));max-height:42vh;z-index:65;box-shadow:0 -6px 28px rgba(0,0,0,.35)}
+body:has(.s3d-wrap .carte3d) .aide-fab{display:none}
+}
+
+.ajout-val{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:12px;background:var(--wine-soft)}.ajout-val span{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}.ajout-val b{font-size:26px;color:var(--wine)}.ajout-val small{color:var(--muted)}
+/* Plusieurs bouteilles : une puce par bouteille, on choisit puis on touche sa place */
+.emp-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.emp-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:5px 10px 5px 5px;font-size:12.5px;cursor:pointer}
+.emp-chip b{width:22px;height:22px;border-radius:50%;background:#E72B78;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none}
+.emp-chip.vide{color:var(--muted);border-style:dashed}.emp-chip.vide b{background:var(--muted)}
+.emp-chip.on{border-color:#E72B78;box-shadow:0 0 0 2px rgba(231,43,120,.35);font-weight:700}
+.emp-plan .rgk-k.sel.actif{stroke:#fff;stroke-width:3}

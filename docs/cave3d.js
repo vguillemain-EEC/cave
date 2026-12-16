@@ -33,6 +33,27 @@ function etiquetteDessinee(v) {
   ligne([v?.region, v?.pays].filter(Boolean).join(" · "), 425, 20);
   return c;
 }
+// Cadre de l'étiquette sur la photo : rangées puis colonnes où le clair domine, au centre de l'image. null si rien de net.
+function boiteEtiquette(im, w0, h0) {
+  try {
+    const W = 120, H = Math.max(40, Math.round((W * h0) / w0)), c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"); g.drawImage(im, 0, 0, W, H); const p = g.getImageData(0, 0, W, H).data;
+    const lum = new Float32Array(W * H); let tri = [];
+    for (let i = 0; i < W * H; i++) { lum[i] = p[i * 4] * 0.3 + p[i * 4 + 1] * 0.59 + p[i * 4 + 2] * 0.11; tri.push(lum[i]); }
+    tri.sort((a, b) => a - b); const seuil = Math.max(110, tri[Math.floor(tri.length * 0.6)]);
+    const xa = Math.floor(W * 0.15), xb = Math.ceil(W * 0.85), clair = (x, y) => lum[y * W + x] >= seuil;
+    const lignes = []; for (let y = 0; y < H; y++) { let n = 0; for (let x = xa; x < xb; x++) if (clair(x, y)) n++; lignes.push(n / (xb - xa) > 0.35); }
+    // plus longue suite de rangées claires (petits trous tolérés)
+    let best = [0, -1], deb = -1, trou = 0;
+    for (let y = 0; y <= H; y++) { if (y < H && lignes[y]) { if (deb < 0) deb = y; trou = 0; } else if (deb >= 0 && (y === H || ++trou > 2)) { const fin = y - trou; if (fin - deb > best[1] - best[0]) best = [deb, fin]; deb = -1; trou = 0; } }
+    const [ya, yb] = best; if (yb - ya < H * 0.1) return null;
+    let x1 = W, x2 = -1; for (let x = 0; x < W; x++) { let n = 0; for (let y = ya; y <= yb; y++) if (clair(x, y)) n++; if (n / (yb - ya + 1) > 0.3) { x1 = Math.min(x1, x); x2 = Math.max(x2, x); } }
+    if (x2 - x1 < W * 0.2) return null;
+    const aire = ((x2 - x1) * (yb - ya)) / (W * H); if (aire > 0.8) return null;
+    const m = 0.04, k = w0 / W;
+    return { x: Math.max(0, (x1 - W * m) * k), y: Math.max(0, (ya - H * m) * k), w: Math.min(w0, (x2 - x1 + 2 * W * m) * k), h: Math.min(h0, (yb - ya + 2 * H * m) * k) };
+  } catch { return null; }
+}
 // Photo prise à la main : recadrée au centre (là où est l'étiquette), contraste et couleurs ravivés, bords adoucis
 function etiquettePhoto(url) {
   return new Promise((ok, ko) => {
@@ -41,8 +62,13 @@ function etiquettePhoto(url) {
       try {
         const c = document.createElement("canvas"); c.width = 640; c.height = 512; const g = c.getContext("2d");
         const ar = 640 / 512, w0 = im.naturalWidth, h0 = im.naturalHeight;
-        let cw = w0 * 0.86, ch = cw / ar; if (ch > h0 * 0.86) { ch = h0 * 0.86; cw = ch * ar; }
-        g.drawImage(im, (w0 - cw) / 2, (h0 - ch) / 2, cw, ch, 0, 0, 640, 512);
+        // On cherche l'étiquette sur la photo (le papier clair sur le verre sombre) pour ne garder qu'elle
+        const bx = boiteEtiquette(im, w0, h0);
+        let x0, y0, cw, ch;
+        if (bx) { cw = bx.w; ch = bx.h; if (cw / ch > ar) { const n = cw / ar; y0 = bx.y - (n - ch) / 2; ch = n; x0 = bx.x; } else { const n = ch * ar; x0 = bx.x - (n - cw) / 2; cw = n; y0 = bx.y; } }
+        else { cw = w0 * 0.86; ch = cw / ar; if (ch > h0 * 0.86) { ch = h0 * 0.86; cw = ch * ar; } x0 = (w0 - cw) / 2; y0 = (h0 - ch) / 2; }
+        g.fillStyle = "#efe6d2"; g.fillRect(0, 0, 640, 512);
+        g.drawImage(im, x0, y0, cw, ch, 0, 0, 640, 512);
         const d = g.getImageData(0, 0, 640, 512), p = d.data; let som = 0;
         for (let i = 0; i < p.length; i += 4) som += p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11;
         const moy = som / (p.length / 4), gain = Math.min(1.35, Math.max(0.9, 128 / Math.max(40, moy)));
@@ -406,7 +432,7 @@ export function monter(container, ctx) {
     const p = lieux[i], [v, c] = teinte(i), g = new THREE.Group();
     const verre = new THREE.Mesh(corps, matVerre.clone()); verre.material.color.setHex(v); verre.castShadow = true;
     const capsule = new THREE.Mesh(caps, iCaps.material.clone()); capsule.material.color.setHex(c);
-    const etq = new THREE.Mesh(new THREE.CylinderGeometry(0.0377, 0.0377, 0.088, 48, 1, true, -1.25, 2.5), new THREE.MeshStandardMaterial({ map: texEtiquette(p.vin), roughness: 0.75, side: THREE.FrontSide }));
+    const etq = new THREE.Mesh(new THREE.CylinderGeometry(0.0378, 0.0378, 0.112, 64, 1, true, -1.7, 3.4), new THREE.MeshStandardMaterial({ map: texEtiquette(p.vin), roughness: 0.75, side: THREE.FrontSide }));
     etq.geometry.rotateX(Math.PI / 2); etq.geometry.translate(0, 0, -0.012);
     const pivot = new THREE.Group(); pivot.add(etq);
     g.add(verre, capsule, pivot); scene.add(g);
