@@ -2693,6 +2693,8 @@ function initAide() {
   <aside class="aide" id="aide" aria-label="Aide" aria-hidden="true"><header class="aide-h"><div><b>Aide Cave</b><small id="aide-sous">Réponse immédiate · Valentin valide si besoin</small></div><button class="aide-x" id="aide-x" type="button" aria-label="Fermer">${ICA.x}</button></header>
   <nav class="aide-tabs" id="aide-tabs"></nav><div class="aide-corps" id="aide-corps"></div></aside>`);
   $("#aide-fab").onclick = () => ouvrirAide();
+  // Le bouton se range quand on descend dans la page, et revient quand on remonte : il ne cache plus le contenu
+  let yAv = scrollY; addEventListener("scroll", () => { const y = scrollY, f = $("#aide-fab"); if (!f) return; if (Math.abs(y - yAv) < 8) return; f.classList.toggle("cache", y > yAv && y > 120); yAv = y; }, { passive: true });
   $("#aide-x").onclick = fermerAide;
   addEventListener("keydown", (e) => { if (e.key === "Escape" && AIDE.ouvert && !$("#modal").open) fermerAide(); });
   aideSession().then(() => { if (AIDE.admin) compterAValider(); });

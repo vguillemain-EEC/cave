@@ -790,3 +790,9 @@ body:has(.sc-barre) .aide-fab{display:none}
 .cmpr.manque{box-shadow:inset 4px 0 0 #E72B78;background:rgba(231,43,120,.08)}
 .etat-b{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:800;color:#fff;background:#E72B78}
 .cmpr.verif .etat-b{background:#d9772f}
+
+/* Bouton d'aide : rond net, couleurs de la charte, se range au défilement */
+.aide-fab{background:linear-gradient(135deg,#E72B78,#7B1E3A);color:#fff;border:2px solid rgba(255,255,255,.9);box-shadow:0 6px 16px rgba(0,0,0,.28);transition:transform .25s,opacity .25s}
+.aide-fab svg{width:22px;height:22px;flex:none}
+.aide-fab.cache{transform:translateY(130%);opacity:0;pointer-events:none}
+@media (max-width:760px){.aide-fab{width:50px;height:50px;padding:0;justify-content:center;right:max(14px,env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}}
