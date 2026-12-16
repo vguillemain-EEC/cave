@@ -679,3 +679,18 @@ body:has(.rg-ghost){cursor:grabbing}
 @media (prefers-reduced-motion:reduce){.aide,.aide-m,.as-sc i,.aide-typing i{animation:none;transition:none}}
 .aide [hidden],.aide-chips[hidden]{display:none!important}
 .as-pf .row{flex-wrap:nowrap}.as-nom{width:0}
+
+/* Aide sur mobile : saisie propre et clavier */
+html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
+.aide{height:100dvh;bottom:auto;overscroll-behavior:contain}
+.aide-fil{overscroll-behavior:contain}
+.aide-saisie{background:var(--surface)}
+.aide-ligne{align-items:center}
+.aide-ligne textarea{width:auto;min-width:0;min-height:42px;height:42px;padding:10px 14px;font-size:16px;line-height:20px;border-radius:21px;overflow-y:auto}
+.aide-ligne textarea:focus{outline:none;border-color:var(--wine);box-shadow:0 0 0 3px var(--wine-soft)}
+.aide-ico,.aide-send{width:42px;height:42px}
+.aide-ico svg,.aide-send svg{width:20px;height:20px}
+.aide-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:10px;-webkit-mask:linear-gradient(90deg,#000 88%,transparent)}
+.aide-chips::-webkit-scrollbar{display:none}
+.aide-chip{flex:none;white-space:nowrap}
+.aide-sugg .aide-chip{font-size:13.5px;padding:7px 12px}

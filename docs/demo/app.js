@@ -2597,10 +2597,21 @@ async function ouvrirAide(onglet) {
   initAide(); await aideSession();
   AIDE.ouvert = true; if (onglet) AIDE.onglet = onglet;
   $("#aide").classList.add("on"); $("#aide").setAttribute("aria-hidden", "false"); $("#aide-fab").classList.add("off");
+  document.documentElement.classList.add("aide-lock"); suivreClavier();
   if (!AIDE.msgs.length) AIDE.msgs.push({ role: "assistant", content: `Bonjour ${esc(S.nom && S.nom !== "Démo" ? S.nom : "")} ! Dis-moi ce qui ne va pas, ou ce que tu cherches. Je corrige tout de suite ce qui concerne ta cave.`, suggestions: [] });
   dessinerAide();
 }
-function fermerAide() { AIDE.ouvert = false; $("#aide")?.classList.remove("on"); $("#aide")?.setAttribute("aria-hidden", "true"); $("#aide-fab")?.classList.remove("off"); }
+function suivreClavier() {
+  const v = window.visualViewport; if (!v || suivreClavier.ok) return ajusterAide(); suivreClavier.ok = true;
+  v.addEventListener("resize", ajusterAide); v.addEventListener("scroll", ajusterAide); ajusterAide();
+}
+function ajusterAide() {
+  const a = $("#aide"), v = window.visualViewport; if (!a || !v) return;
+  if (!AIDE.ouvert || innerWidth > 760) { a.style.height = ""; a.style.top = ""; return; }
+  a.style.top = v.offsetTop + "px"; a.style.height = v.height + "px";
+  const f = $("#aide-fil"); if (f) f.scrollTop = f.scrollHeight;
+}
+function fermerAide() { AIDE.ouvert = false; document.documentElement.classList.remove("aide-lock"); $("#aide")?.classList.remove("on"); $("#aide")?.setAttribute("aria-hidden", "true"); $("#aide-fab")?.classList.remove("off"); }
 async function compterAValider() {
   try { const { count } = await sb.from("aide_demandes").select("id", { count: "exact", head: true }).eq("statut", "en_attente"); AIDE.nbAV = count || 0; } catch { AIDE.nbAV = 0; }
   const f = $("#aide-fab"); if (f) f.dataset.n = AIDE.nbAV ? String(AIDE.nbAV) : "";
@@ -2629,7 +2640,7 @@ function dessinerAide() {
   $("#aide-send").onclick = () => envoyerAide();
   $("#aide-chips").querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => { ta.value = b.dataset.t; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); if (!/:\s*$/.test(b.dataset.t)) envoyerAide(); }));
   $("#aide-img").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const bl = await compresser(f, 1280); AIDE.image = { data: await b64(bl), type: "image/jpeg", url: URL.createObjectURL(bl) }; const pj = $("#aide-pj"); pj.hidden = false; pj.innerHTML = `<img src="${AIDE.image.url}" alt=""><span>Capture jointe</span><button type="button" id="aide-pjx" aria-label="Retirer">${ICA.x}</button>`; $("#aide-pjx").onclick = () => { AIDE.image = null; pj.hidden = true; }; };
-  setTimeout(() => ta.focus({ preventScroll: true }), 60);
+  if (matchMedia("(hover:hover) and (pointer:fine)").matches) setTimeout(() => ta.focus({ preventScroll: true }), 60);
 }
 function dessinerFil() {
   const f = $("#aide-fil"); if (!f) return;
