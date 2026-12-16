@@ -183,7 +183,8 @@ export function monter(container, ctx) {
   const ctl = new OrbitControls(cam, renderer.domElement);
   ctl.target.set(W / 2, 0.9, L / 2); ctl.enableDamping = true; ctl.dampingFactor = 0.12; ctl.maxDistance = 3.2; ctl.minDistance = 0.3;
   ctl.minPolarAngle = Math.PI * 0.28; ctl.maxPolarAngle = Math.PI * 0.6;
-  if (armoire) { ctl.maxDistance = 2.6; ctl.minAzimuthAngle = Math.PI - 1.1; ctl.maxAzimuthAngle = Math.PI + 1.1; } ctl.zoomToCursor = true; ctl.rotateSpeed = 0.6; ctl.zoomSpeed = 0.8;
+  if (armoire) { ctl.maxDistance = 2.6; ctl.minAzimuthAngle = Math.PI - 1.1; ctl.maxAzimuthAngle = Math.PI + 1.1; } ctl.zoomToCursor = true; ctl.rotateSpeed = 0.5; ctl.zoomSpeed = 0.8;
+  ctl.touches = { ONE: THREE.TOUCH.ROTATE, TWO: -1 }; // deux doigts : uniquement notre zoom, sans glissement de la vue
 
   // Lumières : ambiance chaude de cave
   scene.add(new THREE.HemisphereLight(0xfff4e6, 0x8a7a66, 0.9));
@@ -482,7 +483,11 @@ export function monter(container, ctx) {
   const MARGE = 0.12;
   const obstacles = disp.map((d) => {
     const ex = d.mur === "E" || d.mur === "O" ? PROF / 2 : d.w / 2, ez = d.mur === "E" || d.mur === "O" ? d.w / 2 : PROF / 2;
-    return { x0: d.x - ex - MARGE, x1: d.x + ex + MARGE, z0: d.z - ez - MARGE, z1: d.z + ez + MARGE, y1: d.y + d.h / 2 + MARGE };
+    const o = { x0: d.x - ex - MARGE, x1: d.x + ex + MARGE, z0: d.z - ez - MARGE, z1: d.z + ez + MARGE, y1: d.y + d.h / 2 + MARGE };
+    // étagère profonde (2 rangs) : elle avance davantage dans la pièce
+    const plus = d.r.forme === "etagere" && +plan.prof?.[d.r.id] > 1 ? 0.64 - PROF : d.r.forme === "etagere" ? 0.06 : 0;
+    if (plus) { if (d.mur === "N") o.z0 -= plus; else if (d.mur === "S") o.z1 += plus; else if (d.mur === "E") o.x1 += plus; else o.x0 -= plus; }
+    return o;
   });
   function libre(p) {
     if (armoire) { p.y = Math.max(0.05, p.y); if (p.z > -0.12 && p.x > -0.1 && p.x < W + 0.1) p.z = Math.min(p.z, -0.12); return p; }
@@ -505,7 +510,7 @@ export function monter(container, ctx) {
 
   // Zoom (molette, pincement, boutons + / −) : la caméra avance ou recule. Quand un mur l'empêche de reculer,
   // l'objectif s'élargit (grand angle) pour voir toute la cave ; tout près d'une bouteille, il se resserre (gros plan).
-  const FOV = 50, FOV_MIN = 16, FOV_MAX = 92, D_MIN = 0.09, D_MAX = Math.max(3.2, Math.hypot(W, L, H));
+  const FOV = 50, FOV_MIN = 14, FOV_MAX = 92, D_MIN = armoire ? 0.09 : 0.45, D_MAX = Math.max(3.2, Math.hypot(W, L, H));
   ctl.enableZoom = false; ctl.minDistance = 0.02; ctl.maxDistance = 30;
   function zoomPar(f, cx, cy) {
     if (!(f > 0) || f === 1) return;
@@ -541,10 +546,32 @@ export function monter(container, ctx) {
     const c = new THREE.Vector3(); m.g.getWorldPosition(c);
     const face = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), m.d.rot);
     const devant = c.clone().add(face.clone().multiplyScalar(PROF / 2));
-    voler(devant.clone().add(face.multiplyScalar(Math.max(0.75, Math.max(m.d.w, m.d.h) * 1.6))).add(new THREE.Vector3(0, 0.12, 0)), devant);
+    const asp = cam.aspect || 1, demi = Math.max(m.d.h / 2 + 0.08, (m.d.w / 2) / asp) * 1.15;
+    voler(devant.clone().add(face.multiplyScalar(Math.max(D_MIN + 0.15, demi / Math.tan((FOV * Math.PI) / 360)))).add(new THREE.Vector3(0, 0.15, 0)), devant);
   }
   function objectif(f) { cam.fov = f; cam.updateProjectionMatrix(); }
-  function vueGenerale() { objectif(50); if (armoire) return voler(new THREE.Vector3(W / 2 + 0.25, H * 0.62, -1.15 - H * 0.35), new THREE.Vector3(W / 2, H * 0.48, L / 2)); voler(new THREE.Vector3(W / 2, 1.75, 0.25), new THREE.Vector3(W / 2, 0.85, L * 0.62)); }
+  // Cadrage : tous les rangements tiennent dans l'écran (portrait ou paysage), vus depuis le côté libre de la pièce
+  function cadrer(marge = 1.12) {
+    if (!disp.length) return false;
+    const b = new THREE.Box3();
+    for (const d of disp) { const ex = d.mur === "E" || d.mur === "O" ? PROF / 2 : d.w / 2, ez = d.mur === "E" || d.mur === "O" ? d.w / 2 : PROF / 2; b.expandByPoint(new THREE.Vector3(d.x - ex, d.y - d.h / 2, d.z - ez)); b.expandByPoint(new THREE.Vector3(d.x + ex, d.y + d.h / 2 + 0.12, d.z + ez)); }
+    const c = b.getCenter(new THREE.Vector3()), t = b.getSize(new THREE.Vector3());
+    // on regarde depuis le centre de la pièce vers les rangements ; s'ils sont partout, depuis la porte
+    const dir = new THREE.Vector3(W / 2 - c.x, 0, L / 2 - c.z); if (dir.length() < 0.25) dir.set(0, 0, -1); dir.normalize();
+    const lat = Math.abs(dir.z) * t.x + Math.abs(dir.x) * t.z, prof = Math.abs(dir.x) * t.x + Math.abs(dir.z) * t.z, haut = Math.max(0.5, t.y);
+    // distance libre jusqu'au mur d'en face
+    const dx = dir.x > 0 ? (W - MARGE - c.x) / dir.x : dir.x < 0 ? (MARGE - c.x) / dir.x : Infinity, dz = dir.z > 0 ? (L - MARGE - c.z) / dir.z : dir.z < 0 ? (MARGE - c.z) / dir.z : Infinity;
+    const dmax = Math.max(0.6, Math.min(dx, dz) - prof / 2), asp = cam.aspect || 1;
+    const demi = Math.max(haut / 2, lat / 2 / asp) * marge;
+    let d = demi / Math.tan((FOV * Math.PI) / 360), fov = FOV;
+    if (d > dmax) { d = dmax; fov = Math.min(FOV_MAX, (2 * Math.atan(demi / d) * 180) / Math.PI); }
+    d = Math.max(D_MIN + 0.1, d);
+    objectif(fov);
+    const cible = c.clone().addScaledVector(dir, prof / 2 * 0.5);
+    voler(cible.clone().addScaledVector(dir, d).add(new THREE.Vector3(0, Math.min(0.25, H - 0.15 - c.y), 0)), cible);
+    return true;
+  }
+  function vueGenerale() { objectif(50); if (armoire) return voler(new THREE.Vector3(W / 2 + 0.25, H * 0.62, -1.15 - H * 0.35), new THREE.Vector3(W / 2, H * 0.48, L / 2)); if (cadrer()) return; voler(new THREE.Vector3(W / 2, 1.75, 0.25), new THREE.Vector3(W / 2, 0.85, L * 0.62)); }
 
   // Clics
   const ray = new THREE.Raycaster(), souris = new THREE.Vector2();
@@ -566,7 +593,8 @@ export function monter(container, ctx) {
   // Rendu
   let stop = false;
   const taille = () => { const w = container.clientWidth, h = container.clientHeight; renderer.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
-  const ro = new ResizeObserver(taille); ro.observe(container); taille();
+  let touche = false; ["pointerdown", "wheel"].forEach((t) => renderer.domElement.addEventListener(t, () => (touche = true), { passive: true }));
+  const ro = new ResizeObserver(() => { const a0 = cam.aspect; taille(); if (!touche && Math.abs(cam.aspect - a0) > 0.05) vueGenerale(); }); ro.observe(container); taille();
   const ease = (t) => 1 - Math.pow(1 - t, 3);
   (function boucle() {
     if (stop) return;
@@ -607,7 +635,7 @@ export function monter(container, ctx) {
     vueGenerale: () => { derniere = vueGenerale; rentrer(); vueGenerale(); },
     retour: () => { rentrer(); derniere(); },
     zoom: zoomDoux,
-    ensemble: () => { derniere = vueGenerale; rentrer(); vueGenerale(); objectif(armoire ? 62 : 80); },
+    ensemble: () => { derniere = vueGenerale; rentrer(); if (armoire) { vueGenerale(); objectif(62); } else if (!cadrer(1.35)) { vueGenerale(); objectif(80); } },
     dispose: () => { stop = true; ro.disconnect(); renderer.dispose(); renderer.domElement.remove(); },
   };
 }

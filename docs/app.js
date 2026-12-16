@@ -661,6 +661,11 @@ async function reevaluerTout() {
 }
 
 // Quand wineapi.io n'a aucun prix : estimation de la valeur de marché par Claude (affichée comme « Estimation »)
+// Ligne envoyée pour estimer un vin : son vrai format, et son prix d'achat s'il est récent (la meilleure preuve de sa valeur)
+function ligneCote(v) {
+  const recent = v.date_achat && Date.now() - Date.parse(v.date_achat) < 3 * 365 * 864e5;
+  return [v.id, v.domaine, v.cuvee, v.millesime, v.appellation ?? v.region, v.couleur, v.conditionnement || "75 cl", +v.prix_achat >= 5 && recent ? v.prix_achat : ""].map((x) => x ?? "").join(" | ");
+}
 // Enregistre une cote (prix estimé ou relevé chez les cavistes) sur un vin
 async function appliquerCote(v, c) {
   const prix = Math.round(+c?.prix * 100) / 100; if (!v || !(prix > 0)) return false;
@@ -687,7 +692,7 @@ async function estimerClaude(vins, progres = null) {
   let ok = 0, faits = 0; const lots = []; for (let i = 0; i < vins.length; i += 15) lots.push(vins.slice(i, i + 15));
   // Lots de 15 traités 3 par 3 en parallèle : les premiers prix arrivent en quelques secondes
   const traiter = async (lot) => {
-    const r = await callFn("cote", { vins: lot.map((v) => [v.id, v.domaine, v.cuvee, v.millesime, v.appellation ?? v.region, v.couleur, v.conditionnement || "75 cl"].map((x) => x ?? "").join(" | ")) });
+    const r = await callFn("cote", { vins: lot.map(ligneCote) });
     for (const c of r?.cotes || []) { const v = lot.find((x) => x.id === c.id); if (v && (await appliquerCote(v, c))) ok++; }
     faits += lot.length; if (progres) await progres(faits, vins.length);
   };
@@ -813,7 +818,7 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=35"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=36"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
@@ -1826,7 +1831,9 @@ function formulaireAjout(z) {
   const meme = (a, b) => String(a).toLowerCase().replace(/\s+/g, " ").trim() === String(b).toLowerCase().replace(/\s+/g, " ").trim();
   const proche = (a, b) => { const x = String(a).toLowerCase(), y = String(b).toLowerCase(); return x.includes(y) || y.includes(x); };
   // Vin trouvé en ligne d'un autre domaine que celui bien lu sur l'étiquette : on ne s'en sert pas pour signaler des écarts
-  const autreVin = et.domaine?.valeur && wa.domaine && !proche(et.domaine.valeur, wa.domaine) && (et.domaine.confiance ?? 0) >= 85;
+  const contredit = (k) => et[k]?.valeur && wa[k] && (et[k].confiance ?? 0) >= 85 && !proche(et[k].valeur, wa[k]);
+  const autreVin = contredit("domaine") || contredit("appellation") || contredit("couleur") || (et.millesime?.valeur && wa.millesime && (et.millesime.confiance ?? 0) >= 85 && Math.abs(+et.millesime.valeur - +wa.millesime) > 0 && !et.cuvee?.valeur);
+  r.wineapi_rejete = !!autreVin; // vin en ligne différent : ni ses prix, ni ses notes, ni ses accords ne seront enregistrés
   const lignes = CHAMPS.slice(0, 11).map(([k, l, t]) => {
     const lu = et[k]?.valeur ?? null, conf = et[k]?.confiance ?? 0, src0 = wa[k] ?? (k === "gamme" ? es.gamme : null), src = autreVin && k !== "gamme" ? null : src0;
     const val = lu ?? src ?? "";
@@ -1842,13 +1849,13 @@ function formulaireAjout(z) {
   }).join("");
   const garde = [["maturite_debut", "Maturité dès"], ["apogee_debut", "Apogée de"], ["apogee_fin", "Apogée à"], ["declin_debut", "Déclin dès"]];
   const cep = (r.wineapi?.grapes?.length ? r.wineapi.grapes.map((g) => ({ nom: g.name, pct: null })) : es.cepages || []);
-  const scores = r.wineapi?.scores || [];
-  const prix = (r.wineapi?.prices || []).filter((p) => p.price != null);
+  const scores = r.wineapi_rejete ? [] : r.wineapi?.scores || [];
+  const prix = r.wineapi_rejete ? [] : (r.wineapi?.prices || []).filter((p) => p.price != null);
   z.innerHTML = `<div class="grid">
     ${SCAN.tous?.length > 1 ? `<div class="banner" style="grid-column:1/-1"><span><b>Vin ${SCAN.idx + 1} sur ${SCAN.tous.length}</b> · ${SCAN.tous.length} vins différents détectés sur tes photos. Vérifie celui-ci et ajoute-le : le suivant s'affichera ensuite.</span></div>` : ""}
     <section class="card c8"><div class="row" style="justify-content:space-between"><h2>${SCAN.mode === "saisie" ? "Saisie manuelle" : "Lu sur l'étiquette / Complété automatiquement"}</h2>${r.duree_ms ? `<span class="chip">${(r.duree_ms / 1000).toFixed(1)} s</span>` : ""}</div>
       ${SCAN.res ? `<div class="a-faire" id="a-faire"><div class="af-l"><b id="af-n"></b><small id="af-d"></small></div><button type="button" class="btn sm primary" id="af-go">Suivant →</button></div>
-      ${autreVin ? `<div class="note">Le vin trouvé en ligne (${esc(wa.domaine)}) n'est pas le tien : seules les infos de l'étiquette sont gardées.</div>` : ""}` : ""}
+      ${autreVin ? `<div class="note">Le vin trouvé en ligne (${esc([wa.domaine, wa.cuvee].filter(Boolean).join(" · "))}) n'est pas le tien : seules les infos de l'étiquette sont gardées.</div>` : ""}` : ""}
       ${SCAN.mode === "saisie" && !SCAN.res ? `<div class="form">${CHAMPS.slice(0, 11).map(([k, l, t]) => `<label class="f">${l}${champInput(k, t, "", "n")}</label>`).join("")}</div>` :
       `<div class="cmp4"><div class="cmpr h"><div>Champ</div><div>Étiquette</div><div>${esc(r.source || (r.wineapi ? "wineapi.io" : "Sources"))}</div><div>Valeur retenue</div></div>${lignes}</div>
       <div class="src">Sources :${r.sources?.etiquette ? `<span class="s">${esc(r.sources.etiquette)}</span>` : ""}${r.wineapi ? `<span class="s">wineapi.io${r.wineapi_confiance ? " · confiance " + Math.round(r.wineapi_confiance * (r.wineapi_confiance <= 1 ? 100 : 1)) + " %" : ""}</span>` : `<span>· vin non trouvé sur wineapi.io</span>`}${r.source ? `<span class="s">${esc(r.source)}</span>` : ""}</div>
@@ -1885,7 +1892,7 @@ function formulaireAjout(z) {
 async function enregistrerScan() {
   const btn = $("#save"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
   try {
-    const r = SCAN.res || { etiquette: {}, estimation: {} }; const es = r.estimation || {}; const w = r.wineapi;
+    const r = SCAN.res || { etiquette: {}, estimation: {} }; const es = r.estimation || {}; const w = r.wineapi_rejete ? null : r.wineapi;
     const row = lireChamps("n"); if (!row.domaine) { btn.disabled = false; btn.textContent = "Ajouter à la cave"; return toast("Le domaine est obligatoire."); }
     ["maturite_debut", "apogee_debut", "apogee_fin", "declin_debut"].forEach((k) => { const x = $(`#n_${k}`).value; row[k] = x ? +x : null; });
     row.garde_source = row.apogee_debut ? (es.apogee_debut && +es.apogee_debut === row.apogee_debut ? r.sources?.estimation || "Estimation Claude" : "Saisie manuelle") : null;
