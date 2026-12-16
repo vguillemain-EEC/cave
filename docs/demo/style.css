@@ -694,3 +694,15 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .aide-chips::-webkit-scrollbar{display:none}
 .aide-chip{flex:none;white-space:nowrap}
 .aide-sugg .aide-chip{font-size:13.5px;padding:7px 12px}
+
+/* Téléphone : jamais de zoom automatique quand on touche un champ */
+@media (hover:none) and (pointer:coarse){input,select,textarea{font-size:16px!important}}
+/* Assistant de cave : tuiles compactes sur téléphone */
+@media (max-width:640px){
+.as-tuile{display:grid;grid-template-columns:42px 1fr;column-gap:12px;row-gap:2px;align-items:center;padding:12px 14px}
+.as-tuile .as-ic{grid-row:span 2}
+.as-tuile b{font-size:15px;padding-right:86px}
+.as-tuile small{grid-column:2}
+.as h2{font-size:21px;margin:2px 0}
+.dlg-foot{flex-wrap:wrap;gap:8px}
+}
