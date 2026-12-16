@@ -50,7 +50,7 @@ async function q(p) { if (S.demo && window.CAVE_DEMO) return null; if (S.demo) {
 function fnErr(e) { return e?.context?.error || e?.message || "erreur inconnue"; }
 async function callFn(name, body) {
   const { data, error } = await sb.functions.invoke(name, { body });
-  if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+  if (error) { let msg = error.message, info = null; try { info = await error.context.json(); msg = info.error || msg; } catch {} const e = new Error(msg); e.info = info; if (info?.code === "seuil") setTimeout(() => modalSeuil(info), 50); throw e; }
   return data;
 }
 
@@ -235,8 +235,8 @@ function nav() {
 function route() {
   const h = decodeURIComponent(location.hash.slice(1)) || "dashboard";
   const [v, ...rest] = h.split("-"); S.view = v; S.arg = rest.join("-") || null;
-  nav();
-  const V = { scan: S.demo && !window.CAVE_DEMO ? () => { vDashboard(); etapeCreation(); } : vScan, dashboard: vDashboard, vins: vVins, vin: vFiche, ranger: vRanger, admin: () => (estAdmin() ? vAdmin() : vDashboard()), journal: vJournal, compte: vCompte, parrainez: () => { vCompte(); requestAnimationFrame(() => { const z = $("#parrain"); if (z) { z.scrollIntoView({ behavior: "smooth", block: "start" }); z.classList.add("flash"); $("#parnote")?.focus({ preventScroll: true }); } }); } }[S.view] || vDashboard;
+  nav(); initAide();
+  const V = { scan: S.demo && !window.CAVE_DEMO ? () => { vDashboard(); etapeCreation(); } : vScan, dashboard: vDashboard, vins: vVins, vin: vFiche, ranger: vRanger, admin: () => (estAdmin() ? vAdmin() : vDashboard()), journal: vJournal, compte: vCompte, aide: () => { vDashboard(); setTimeout(() => ouvrirAide(), 60); }, parrainez: () => { vCompte(); requestAnimationFrame(() => { const z = $("#parrain"); if (z) { z.scrollIntoView({ behavior: "smooth", block: "start" }); z.classList.add("flash"); $("#parnote")?.focus({ preventScroll: true }); } }); } }[S.view] || vDashboard;
   if (S.vue3d) { S.vue3d.dispose(); S.vue3d = null; }
   $("#view").innerHTML = ""; V(); window.scrollTo(0, 0);
   if (S.demo && !window.CAVE_DEMO) $("#view").insertAdjacentHTML("afterbegin", `<div class="banner demo-bar"><span><b>Cave de démonstration</b> · 25 vins pour découvrir l'appli</span><span class="row" style="gap:8px"><button class="btn sm" data-act="tuto">Revoir le tutoriel</button><button class="btn sm primary" data-act="creer">Créer ma cave</button></span></div>`);
@@ -710,8 +710,8 @@ function vVins() {
     if (S.ui.mode === "3d" && S.vue3d) { const n = S.vue3d.filtre(S.ui.couleur || null); if (S.ui.couleur) toast(`${n} bouteille${n > 1 ? "s" : ""} ${COUL_LIB[S.ui.couleur].toLowerCase()}${n > 1 ? "s" : ""} en évidence.`); }
     else if (S.ui.mode === "liste") vListe($("#zone"));
   };
-  $("#newcave").onclick = () => (S.demo ? etapeCreation() : formCave());
-  if ($("#addrg2")) $("#addrg2").onclick = () => (S.demo ? toast("Cave de démonstration : créez votre cave pour la modifier.") : formRangement(cave.id));
+  $("#newcave").onclick = () => (window.CAVE_DEMO ? nouvelleCaveDemo() : S.demo ? etapeCreation() : formCave());
+  if ($("#addrg2")) $("#addrg2").onclick = () => (window.CAVE_DEMO ? assistantCave(cave.id) : S.demo ? toast("Cave de démonstration : créez votre cave pour la modifier.") : assistantCave(cave.id));
   if ($("#modcave")) $("#modcave").onclick = () => (S.demo ? toast("Cave de démonstration : créez votre cave pour la modifier.") : formCave(cave));
   $("#mode").onclick = (e) => { const b = e.target.closest("button"); if (b) { S.ui.mode = b.dataset.m; vVins(); } };
   const z = $("#zone");
@@ -727,7 +727,7 @@ function vVins() {
       <button class="btn" id="addrg">+ Ajouter un rangement</button>
       ${nonRangees ? `<div class="banner"><span>${nonRangees} bouteille${nonRangees > 1 ? "s" : ""} non rangée${nonRangees > 1 ? "s" : ""}</span><span class="row" style="gap:8px"><button class="btn sm primary" data-act="ranger">Ranger mes vins</button>${cave ? `<button class="btn sm" data-act="hasard">Ranger au hasard</button>` : ""}</span></div>` : ""}
       <div class="note">Clique une bouteille pour ouvrir sa fiche, ou une place libre pour y ranger un vin.</div></section></div>`;
-  $("#addrg").onclick = () => formRangement(cave.id);
+  $("#addrg").onclick = () => assistantCave(cave.id);
   $("#editcave").onclick = () => formCave(cave);
   if (rgs.some((r) => r.mur)) { $("#racks").innerHTML = `<section class="card" id="vmurs"></section>`; return vCasiersMur(cave, rgs); }
   $("#racks").innerHTML = rgs.map((r) => `<section class="card"><div class="rgtitle"><h2>${esc(r.nom)}</h2><span class="row"><span class="muted">${TYPES_RG[r.type]}</span><button class="btn sm" data-editrg="${r.id}">Modifier</button></span></div>${casier(r)}</section>`).join("") || `<section class="card empty"><h2>Ajoute un rangement</h2><p class="muted" style="margin:0">Grille, casier losange, étagères, caisse ou vrac, avec ta propre numérotation.</p></section>`;
@@ -2464,7 +2464,7 @@ function apresCreation(caveId, meth = lsGet("cave-methode") || "manuel") {
   modal(`<div class="creer"><div class="eyebrow">Cave créée ✓</div><h2>Et maintenant ?</h2>
     <ol class="creer-et"><li><b>Ajoutez vos casiers</b> : c'est ce qui construit votre cave en 3D. Vous pourrez les placer mur par mur.</li><li><b>Ajoutez vos vins</b> ${esc(t.toLowerCase())}. Les bouteilles non rangées vous attendront, il suffira de toucher une place libre pour les ranger.</li></ol>
     <div class="dlg-foot"><button type="button" class="btn" id="ap-rg">Ajouter un casier</button><button type="button" class="btn primary" id="ap-vins">Ajouter mes vins</button></div></div>`, () => {
-    $("#ap-rg").onclick = () => { closeModal(); S.ui.mode = "casier"; go("vins"); setTimeout(() => formRangement(caveId), 120); };
+    $("#ap-rg").onclick = () => { closeModal(); S.ui.mode = "casier"; go("vins"); setTimeout(() => assistantCave(caveId), 120); };
     $("#ap-vins").onclick = () => { closeModal(); if (meth === "excel") return importExcel(); SCAN = { mode: meth === "photos" ? "etiquette" : "saisie", fichiers: [], res: null, base: {} }; go("scan"); };
   });
 }
@@ -2563,4 +2563,364 @@ demarrer();
   const champ = (e) => e.target.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea");
   document.addEventListener("focusin", (e) => { if (champ(e)) document.body.classList.add("saisie"); });
   document.addEventListener("focusout", (e) => { if (champ(e)) setTimeout(() => { if (!document.activeElement?.matches?.("input, select, textarea")) { document.body.classList.remove("saisie"); window.scrollTo(window.scrollX, window.scrollY); } }, 120); });
+}
+
+/* ================= AIDE intégrée, seuils de dépense, assistant de création de cave ================= */
+const AIDE = { ouvert: false, onglet: "chat", msgs: [], hist: [], envoi: false, image: null, session: undefined, admin: false, demLocal: 0, ppLocal: 0 };
+const ICA = {
+  bulle: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-.9.8-.9 1.4V14M12 17h.01"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h2l2-2h6l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="4"/></svg>',
+  env: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  x: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+};
+const CHIPS_AIDE = [["Corriger un vin", "Le millésime d'un de mes vins est faux"], ["Mon casier est faux", "Un de mes casiers n'a pas le bon nombre de rangées"], ["Construire ma cave", "Je veux construire ma cave"], ["Où trouver…", "Où je vois les vins à boire en priorité ?"], ["Signaler un bug", "J'ai un bug : "], ["Proposer une idée", "J'ai une idée : "]];
+const STATUTS = { nouvelle: ["Reçue", "s-gris"], traitee: ["Répondue", "s-vert"], proposee: ["Correction proposée", "s-orange"], appliquee: ["Correction appliquée", "s-vert"], annulee: ["Annulée", "s-gris"], en_attente: ["En attente de Valentin", "s-orange"], validee: ["Validée par Valentin", "s-vert"], refusee: ["Refusée", "s-rouge"], a_developper: ["Acceptée · à développer", "s-bleu"], info: ["Alerte", "s-rouge"] };
+
+async function aideSession() {
+  if (AIDE.session !== undefined) return AIDE.session;
+  try { const { data } = await sb.auth.getSession(); AIDE.session = data.session || null; AIDE.admin = data.session?.user?.app_metadata?.admin === true; } catch { AIDE.session = null; }
+  return AIDE.session;
+}
+const enDemoLocale = () => window.CAVE_DEMO && !AIDE.session;
+
+function initAide() {
+  if ($("#aide-fab")) return;
+  document.body.insertAdjacentHTML("beforeend", `<button class="aide-fab" id="aide-fab" type="button" aria-label="Ouvrir l'Aide">${ICA.bulle}<span>Aide</span></button>
+  <aside class="aide" id="aide" aria-label="Aide" aria-hidden="true"><header class="aide-h"><div><b>Aide Cave</b><small id="aide-sous">Réponse immédiate · Valentin valide si besoin</small></div><button class="aide-x" id="aide-x" type="button" aria-label="Fermer">${ICA.x}</button></header>
+  <nav class="aide-tabs" id="aide-tabs"></nav><div class="aide-corps" id="aide-corps"></div></aside>`);
+  $("#aide-fab").onclick = () => ouvrirAide();
+  $("#aide-x").onclick = fermerAide;
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && AIDE.ouvert && !$("#modal").open) fermerAide(); });
+  aideSession().then(() => { if (AIDE.admin) compterAValider(); });
+}
+async function ouvrirAide(onglet) {
+  initAide(); await aideSession();
+  AIDE.ouvert = true; if (onglet) AIDE.onglet = onglet;
+  $("#aide").classList.add("on"); $("#aide").setAttribute("aria-hidden", "false"); $("#aide-fab").classList.add("off");
+  if (!AIDE.msgs.length) AIDE.msgs.push({ role: "assistant", content: `Bonjour ${esc(S.nom && S.nom !== "Démo" ? S.nom : "")} ! Dis-moi ce qui ne va pas, ou ce que tu cherches. Je corrige tout de suite ce qui concerne ta cave.`, suggestions: [] });
+  dessinerAide();
+}
+function fermerAide() { AIDE.ouvert = false; $("#aide")?.classList.remove("on"); $("#aide")?.setAttribute("aria-hidden", "true"); $("#aide-fab")?.classList.remove("off"); }
+async function compterAValider() {
+  try { const { count } = await sb.from("aide_demandes").select("id", { count: "exact", head: true }).eq("statut", "en_attente"); AIDE.nbAV = count || 0; } catch { AIDE.nbAV = 0; }
+  const f = $("#aide-fab"); if (f) f.dataset.n = AIDE.nbAV ? String(AIDE.nbAV) : "";
+  if (AIDE.ouvert) dessinerOnglets();
+}
+function dessinerOnglets() {
+  const t = [["chat", "Discussion"], ["hist", "Mes demandes"]]; if (AIDE.admin) t.push(["admin", `À valider${AIDE.nbAV ? ` <i>${AIDE.nbAV}</i>` : ""}`]);
+  $("#aide-tabs").innerHTML = t.map(([k, l]) => `<button type="button" data-ong="${k}" aria-pressed="${AIDE.onglet === k}">${l}</button>`).join("");
+  $("#aide-tabs").querySelectorAll("[data-ong]").forEach((b) => (b.onclick = () => { AIDE.onglet = b.dataset.ong; dessinerAide(); }));
+}
+function dessinerAide() {
+  dessinerOnglets();
+  if (AIDE.onglet === "hist") return dessinerHist();
+  if (AIDE.onglet === "admin") return dessinerAdmin();
+  const c = $("#aide-corps");
+  c.innerHTML = `<div class="aide-fil" id="aide-fil" role="log" aria-live="polite"></div>
+    <div class="aide-chips" id="aide-chips">${CHIPS_AIDE.map(([l, t]) => `<button type="button" class="aide-chip" data-t="${esc(t)}">${esc(l)}</button>`).join("")}</div>
+    <div class="aide-saisie"><div id="aide-pj" class="aide-pj" hidden></div><div class="aide-ligne">
+    <label class="aide-ico" title="Joindre une capture">${ICA.photo}<input type="file" accept="image/*" id="aide-img" hidden></label>
+    <textarea id="aide-in" rows="1" placeholder="Écris ta demande…" aria-label="Ta demande"></textarea>
+    <button type="button" class="aide-send" id="aide-send" aria-label="Envoyer">${ICA.env}</button></div></div>`;
+  dessinerFil();
+  const ta = $("#aide-in");
+  ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(140, ta.scrollHeight) + "px"; };
+  ta.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); envoyerAide(); } };
+  $("#aide-send").onclick = () => envoyerAide();
+  $("#aide-chips").querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => { ta.value = b.dataset.t; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); if (!/:\s*$/.test(b.dataset.t)) envoyerAide(); }));
+  $("#aide-img").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const bl = await compresser(f, 1280); AIDE.image = { data: await b64(bl), type: "image/jpeg", url: URL.createObjectURL(bl) }; const pj = $("#aide-pj"); pj.hidden = false; pj.innerHTML = `<img src="${AIDE.image.url}" alt=""><span>Capture jointe</span><button type="button" id="aide-pjx" aria-label="Retirer">${ICA.x}</button>`; $("#aide-pjx").onclick = () => { AIDE.image = null; pj.hidden = true; }; };
+  setTimeout(() => ta.focus({ preventScroll: true }), 60);
+}
+function dessinerFil() {
+  const f = $("#aide-fil"); if (!f) return;
+  f.innerHTML = AIDE.msgs.map((m, i) => m.role === "user"
+    ? `<div class="aide-m moi">${m.img ? `<img src="${m.img}" alt="">` : ""}${esc(m.content)}</div>`
+    : `<div class="aide-m lui">${m.content}${(m.actions || []).map((a, k) => carteAction(a, i, k, m)).join("")}${m.niveau === "accord" ? carteAccord(m) : ""}${(m.suggestions || []).length && i === AIDE.msgs.length - 1 ? `<div class="aide-sugg">${m.suggestions.map((s) => `<button type="button" class="aide-chip" data-sugg="${esc(s)}">${esc(s)}</button>`).join("")}</div>` : ""}</div>`).join("")
+    + (AIDE.envoi ? `<div class="aide-m lui aide-typing" aria-label="L'assistant écrit"><i></i><i></i><i></i></div>` : "");
+  f.querySelectorAll("[data-sugg]").forEach((b) => (b.onclick = () => { $("#aide-in").value = b.dataset.sugg; envoyerAide(); }));
+  f.querySelectorAll("[data-ap]").forEach((b) => (b.onclick = () => appliquerAction(+b.dataset.ap, +b.dataset.k, true)));
+  f.querySelectorAll("[data-an]").forEach((b) => (b.onclick = () => appliquerAction(+b.dataset.an, +b.dataset.k, false)));
+  f.querySelectorAll("[data-nav]").forEach((b) => (b.onclick = () => { const [i, k] = b.dataset.nav.split("|").map(Number); montrer(AIDE.msgs[i].actions[k]); }));
+  f.querySelectorAll("[data-cc]").forEach((b) => (b.onclick = () => { fermerAide(); assistantCave(S.ui.cave || S.d.caves[0]?.id); }));
+  $("#aide-chips") && ($("#aide-chips").hidden = AIDE.msgs.length > 2);
+  f.scrollTop = f.scrollHeight;
+}
+const LIB_CH = { domaine: "Domaine", cuvee: "Cuvée", appellation: "Appellation", region: "Région", pays: "Pays", millesime: "Millésime", couleur: "Couleur", degre: "Degré", conditionnement: "Format", prix_achat: "Prix d'achat", valeur_unitaire: "Valeur", maturite_debut: "Maturité", apogee_debut: "Début d'apogée", apogee_fin: "Fin d'apogée", declin_debut: "Déclin", notes: "Notes", fournisseur: "Fournisseur", nom: "Nom", type: "Type", forme: "Forme", lignes: "Rangées", colonnes: "Colonnes", libelle_lignes: "Préfixe rangées", libelle_colonnes: "Préfixe colonnes", largeur_m: "Largeur (m)", hauteur_m: "Hauteur (m)" };
+function carteAction(a, i, k, m) {
+  if (a.op === "naviguer") return `<button type="button" class="aide-act-btn" data-nav="${i}|${k}">${a.texte ? `Me montrer « ${esc(a.texte)} »` : "M'y emmener"} →</button>`;
+  if (a.op === "construire_cave") return `<button type="button" class="aide-act-btn" data-cc="1">Ouvrir l'assistant de cave →</button>`;
+  const cible = a.op === "maj_vin" ? S.d.vins.find((v) => v.id === a.id) : a.op === "maj_rangement" ? S.d.rangements.find((r) => r.id === a.id) : null;
+  const titre = a.op === "maj_vin" ? `${esc(cible?.domaine || "Vin")} ${esc(cible?.cuvee || "")}` : a.op === "maj_rangement" ? esc(cible?.nom || "Rangement") : `Nouveau rangement : ${esc(a.champs?.nom || "")}`;
+  const lignes = Object.entries(a.champs || {}).map(([c, v]) => `<li><span>${esc(LIB_CH[c] || c)}</span>${a.op !== "creer_rangement" ? `<s>${esc(a.avant?.[c] ?? cible?.[c] ?? "—")}</s>` : ""}<b>${esc(v)}</b></li>`).join("");
+  const etat = a.etat === "ok" ? `<div class="aide-ok">✓ Appliqué</div>` : a.etat === "non" ? `<div class="aide-non">Annulé</div>` : m.niveau === "accord" ? "" : `<div class="aide-act-pied"><button type="button" class="btn sm" data-an="${i}" data-k="${k}">Annuler</button><button type="button" class="btn sm primary" data-ap="${i}" data-k="${k}">Appliquer</button></div>`;
+  return `<div class="aide-act ${a.etat === "ok" ? "fait" : ""}"><div class="aide-act-t">${a.op === "creer_rangement" ? "Création" : "Correction"} · <b>${titre}</b></div><ul>${lignes}</ul>${etat}</div>`;
+}
+function carteAccord(m) {
+  const st = STATUTS[m.statut || "en_attente"] || STATUTS.en_attente;
+  return `<div class="aide-accord"><div class="aide-tl"><span class="ok">Reçue</span><span class="ok">Analysée</span><span class="${m.statut === "en_attente" || !m.statut ? "cur" : "ok"}">Valentin</span><span class="${["validee", "a_developper", "refusee"].includes(m.statut) ? "ok" : ""}">Réponse</span></div><div><span class="aide-st ${st[1]}">${st[0]}</span></div><small>Tu seras prévenu ici. Rien n'est modifié sans son accord.</small></div>`;
+}
+function contexteAide() {
+  const cave = S.d.caves?.find((c) => c.id === S.ui.cave) || S.d.caves?.[0];
+  return { vue: S.view, mode: S.ui.mode, cave_nom: cave?.nom, caves: (S.d.caves || []).map((c) => ({ id: c.id, nom: c.nom })),
+    rangements: (S.d.rangements || []).map((r) => ({ id: r.id, nom: r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, cave_id: r.cave_id })),
+    vins: (S.d.vins || []).slice(0, 400).map((v) => ({ id: v.id, domaine: v.domaine, cuvee: v.cuvee, millesime: v.millesime, appellation: v.appellation, couleur: v.couleur, qte: S.d.bouteilles?.filter((b) => b.vin_id === v.id && b.statut === "en_cave").length })) };
+}
+async function envoyerAide() {
+  const ta = $("#aide-in"); const txt = ta.value.trim(); if (!txt || AIDE.envoi) return;
+  AIDE.msgs.push({ role: "user", content: txt, img: AIDE.image?.url }); const image = AIDE.image; AIDE.image = null; $("#aide-pj").hidden = true;
+  ta.value = ""; ta.style.height = "auto"; AIDE.envoi = true; dessinerFil();
+  const histo = AIDE.msgs.filter((m) => !m.local).map((m) => ({ role: m.role, content: m.role === "assistant" ? String(m.content).replace(/<[^>]+>/g, "") : m.content }));
+  let r;
+  try {
+    await aideSession();
+    if (enDemoLocale()) { await pause(900 + Math.random() * 700); r = aideLocale(txt, contexteAide()); }
+    else r = await callFn("aide", { action: "message", messages: histo.slice(1), contexte: contexteAide(), image: image ? { data: image.data, type: image.type } : null, demo: !!window.CAVE_DEMO });
+  } catch (e) { r = { reponse: e.info?.code === "seuil" ? "Tu as atteint ta limite d'utilisation de l'Aide pour l'instant. Tu peux demander à Valentin de la relever." : `Je n'ai pas pu répondre : ${esc(e.message)}`, actions: [], niveau: "aucun" }; }
+  AIDE.envoi = false;
+  AIDE.msgs.push({ role: "assistant", content: esc(r.reponse || ""), actions: r.actions || [], niveau: r.niveau, statut: r.niveau === "accord" ? "en_attente" : null, id: r.id, suggestions: r.suggestions || [] });
+  if (enDemoLocale()) AIDE.hist.unshift({ id: "l" + Date.now(), message: txt, created_at: new Date().toISOString(), statut: r.niveau === "accord" ? "en_attente" : r.niveau === "auto" ? "proposee" : "traitee", diagnostic: { type: r.type, resume: r.resume_admin }, reponse: r.reponse, nom: S.nom, demo: true, ops: r.actions });
+  dessinerFil();
+  if (AIDE.admin) compterAValider();
+}
+async function appliquerAction(i, k, ok) {
+  const m = AIDE.msgs[i], a = m.actions[k]; if (!a || a.etat) return;
+  if (ok) {
+    try {
+      if (a.op === "maj_vin") { const v = S.d.vins.find((x) => x.id === a.id); if (window.CAVE_DEMO) Object.assign(v, a.champs); else await q(sb.from(T("vins")).update(a.champs).eq("id", a.id)); }
+      else if (a.op === "maj_rangement") { const rg = S.d.rangements.find((x) => x.id === a.id); if (window.CAVE_DEMO) Object.assign(rg, a.champs); else await q(sb.from(T("rangements")).update(a.champs).eq("id", a.id)); }
+      else if (a.op === "creer_rangement") await creerRangements(a.cave_id, [{ type: "grille", forme: "grille", lignes: 4, colonnes: 6, ...a.champs }], true);
+    } catch (e) { return toast("Correction impossible : " + e.message); }
+    a.etat = "ok"; toast("Correction appliquée.");
+    if (window.CAVE_DEMO) route(); else refresh();
+  } else a.etat = "non";
+  if (m.id && AIDE.session && m.actions.every((x) => x.etat || !/^(maj_|creer_)/.test(x.op))) callFn("aide", { action: "appliquee", id: m.id, ok: m.actions.some((x) => x.etat === "ok") }).catch(() => {});
+  const h = AIDE.hist.find((x) => x.message === AIDE.msgs[i - 1]?.content); if (h) h.statut = ok ? "appliquee" : "annulee";
+  dessinerFil();
+}
+async function montrer(a) {
+  if (a.mode) S.ui.mode = a.mode;
+  if (innerWidth < 760) fermerAide();
+  go(a.vue === "ranger" ? "vins" : a.vue); await pause(350);
+  const SEL = { "horloge d'apogée": "#horl", apogée: "#horl", "ce soir": "#cesoir", parrainage: "#parrain", invitation: "#parrain" };
+  const sel = a.sel || SEL[String(a.texte || "").toLowerCase()];
+  if (!a.texte && !sel) return;
+  const cible = (sel && document.querySelector(sel)) || [...document.querySelectorAll("#view button, #view a, #view h1, #view h2, #view .card, #view section")].find((e) => e.textContent.trim().toLowerCase().includes(a.texte.toLowerCase()));
+  if (cible) { cible.scrollIntoView({ behavior: "smooth", block: "center" }); cible.classList.remove("aide-flash"); void cible.offsetWidth; cible.classList.add("aide-flash"); setTimeout(() => cible.classList.remove("aide-flash"), 3200); }
+}
+
+/* Réponses de l'Aide sans connexion (version de démonstration) */
+function aideLocale(txt, ctx) {
+  const t = txt.toLowerCase(), an = txt.match(/\b(19[5-9]\d|20[0-4]\d)\b/);
+  const sugg = ["Où je range une bouteille ?", "Construire ma cave", "J'ai une idée : "];
+  if (/bug|marche pas|fonctionne pas|plante|bloqu|erreur|beug/.test(t)) return { type: "bug", niveau: "accord", reponse: "Merci, c'est noté. J'ai transmis ton signalement à Valentin avec le contexte de l'écran. Il te répondra ici.", resume_admin: "Signalement de bug : " + txt.slice(0, 120), actions: [] };
+  if (/id[ée]e|ce serait (bien|top|g[ée]nial)|j'aimerais|ajouter une fonction|pourriez-vous ajouter|il manque/.test(t)) return { type: "idee", niveau: "accord", reponse: "Super idée ! Je l'envoie à Valentin. S'il l'accepte, elle passera « à développer » dans tes demandes.", resume_admin: "Idée : " + txt.slice(0, 120), actions: [] };
+  if (/mot de passe|mon compte|e-?mail|supprimer (mon|ma)|facture|abonnement/.test(t)) return { type: "compte", niveau: "accord", reponse: "Les questions de compte passent par Valentin. Je lui transmets ta demande tout de suite.", resume_admin: "Demande compte : " + txt.slice(0, 120), actions: [] };
+  // Correction d'un vin : un domaine cité + une année
+  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const tn = norm(txt);
+  const vin = ctx.vins.find((v) => norm(v.domaine).split(/[\s'’-]+/).filter((w) => w.length > 3 && !/chateau|domaine/.test(w)).some((w) => tn.includes(w)));
+  if (vin && an && /mill[ée]sime|ann[ée]e|faux|erreur|c'est|plut[oô]t|corrig/.test(t)) return { type: "correction", niveau: "auto", reponse: `Je vois ${esc(vin.domaine)} en ${vin.millesime ?? "millésime inconnu"}. Je te propose de le passer en ${an[1]}. Vérifie et applique :`, actions: [{ op: "maj_vin", id: vin.id, champs: { millesime: +an[1] }, avant: { millesime: vin.millesime } }], suggestions: ["Merci !", "Il manque aussi le prix d'achat"] };
+  if (/mill[ée]sime|faux/.test(t) && !vin) return { type: "question", niveau: "aucun", reponse: "D'accord ! Quel vin est concerné, et quel est le bon millésime ? Par exemple : « Camensac, c'est 2002 et pas 2001 ».", actions: [], suggestions: ["Camensac, c'est 2002 et pas 2001"] };
+  // Correction d'un casier
+  const rg = ctx.rangements.find((r) => tn.includes(norm(r.nom))) || ctx.rangements.find((r) => { const m = r.nom.match(/\d+\s*[a-z]?$/i); return m && new RegExp(`\\b${m[0].replace(/\s/g, "")}\\b`, "i").test(txt.replace(/\s/g, "")); });
+  const nl = t.match(/(\d+)\s*(rang[ée]es|lignes|[ée]tag[eè]res|niveaux)/), nc = t.match(/(\d+)\s*(colonnes|places par rang|bouteilles par rang)/);
+  if (rg && (nl || nc)) { const ch = {}; if (nl) ch.lignes = +nl[1]; if (nc) ch.colonnes = +nc[1]; return { type: "correction", niveau: "auto", reponse: `${esc(rg.nom)} a aujourd'hui ${rg.lignes} rangées × ${rg.colonnes} colonnes. Voici la correction :`, actions: [{ op: "maj_rangement", id: rg.id, champs: ch, avant: { lignes: rg.lignes, colonnes: rg.colonnes } }], suggestions: ["Merci !", "Montre-moi ce casier en 3D"] }; }
+  if (/casier|rangement/.test(t) && /faux|pas le bon|erreur|rang[ée]es|colonnes/.test(t)) return { type: "question", niveau: "aucun", reponse: "Quel casier, et combien de rangées et de colonnes a-t-il vraiment ? Par exemple : « Casier 3G : 8 rangées et 5 colonnes ».", actions: [], suggestions: ["Casier 3G : 8 rangées et 5 colonnes"] };
+  if (/constru|cr[ée]er ma cave|plan de ma cave|ajouter (un )?(casier|rangement)|[ée]tag[eè]re|armoire|cave [ée]lectrique|mes casiers|photo de ma cave/.test(t)) return { type: "question", niveau: "aucun", reponse: "L'assistant de cave le fait pour toi : envoie une photo, choisis un modèle prêt (cave électrique, casier bois, étagère, caisses…) ou décris simplement tes zones.", actions: [{ op: "construire_cave" }], suggestions: ["J'ai une cave électrique de 150 bouteilles"] };
+  const NAVS = [[/apog[ée]e|priorit|boire (vite|en premier|bient[oô]t)|horloge/, { op: "naviguer", vue: "dashboard", texte: "Horloge d'apogée", sel: "#horl" }, "L'horloge d'apogée est sur le tableau de bord. Je te la montre :"],
+    [/ce soir|ouvrir quoi|recommand|invit[ée]s|m[ée]t[ée]o/, { op: "naviguer", vue: "dashboard", texte: "Ce soir", sel: "#cesoir" }, "« Ce soir, on ouvre quoi ? » est sur le tableau de bord :"],
+    [/scan|photo.*[ée]tiquette|[ée]tiquette/, { op: "naviguer", vue: "scan", texte: "" }, "Le scan d'étiquette est dans l'onglet Scan. Prends l'étiquette en photo, Cave remplit la fiche."],
+    [/ranger|ranger une bouteille|place libre/, { op: "naviguer", vue: "vins", mode: "casier", texte: "Ranger mes vins" }, "Dans « Mes vins », touche « Ranger mes vins », puis une place libre du casier :"],
+    [/journal|historique|sorties|bu |bues/, { op: "naviguer", vue: "journal", texte: "" }, "Toutes les entrées et sorties sont dans le Journal :"],
+    [/excel|import|tableur|fichier/, { op: "naviguer", vue: "vins", mode: "liste", texte: "Excel" }, "L'import Excel est dans « Mes vins » :"],
+    [/parrain|invitation|code|inviter/, { op: "naviguer", vue: "compte", texte: "Codes d'invitation", sel: "#parrain" }, "Les codes d'invitation sont dans ton Compte :"],
+    [/3d|carte|plan/, { op: "naviguer", vue: "vins", mode: "3d", texte: "" }, "Ta cave en 3D est dans « Mes vins » :"],
+    [/valeur|prix|combien vaut|plus-value/, { op: "naviguer", vue: "dashboard", texte: "Valeur" }, "La valeur de ta cave est sur le tableau de bord :"]];
+  for (const [re, act, rep] of NAVS) if (re.test(t)) return { type: "question", niveau: "aucun", reponse: rep, actions: [act], suggestions: sugg };
+  if (/merci|super|parfait|top/.test(t)) return { type: "autre", niveau: "aucun", reponse: "Avec plaisir ! Je reste là si besoin.", actions: [], suggestions: [] };
+  return { type: "question", niveau: "aucun", reponse: "Je peux corriger un vin ou un casier, te montrer un écran, ou transmettre un bug ou une idée à Valentin. Que veux-tu faire ?", actions: [], suggestions: ["Le millésime d'un de mes vins est faux", "Où je vois les vins à boire en priorité ?", "Construire ma cave"] };
+}
+
+async function dessinerHist() {
+  const c = $("#aide-corps"); c.innerHTML = `<div class="aide-liste"><div class="aide-vide"><span class="spin"></span></div></div>`;
+  let L = AIDE.hist;
+  if (!enDemoLocale()) { try { const { data } = await sb.from("aide_demandes").select("*").eq("uid", AIDE.session.user.id).neq("type", "alerte").order("created_at", { ascending: false }).limit(30); L = [...(data || [])]; } catch { L = []; } }
+  c.innerHTML = `<div class="aide-liste">${L.length ? L.map((d) => { const st = STATUTS[d.statut] || STATUTS.nouvelle; return `<article class="aide-dem"><div class="row" style="justify-content:space-between;gap:8px"><span class="aide-st ${st[1]}">${st[0]}</span><small class="muted">${new Date(d.created_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div><p>${esc(d.message)}</p>${d.reponse ? `<div class="aide-rep">${esc(d.reponse)}</div>` : ""}${d.note_admin ? `<div class="aide-rep val"><b>Valentin :</b> ${esc(d.note_admin)}</div>` : ""}</article>`; }).join("") : `<div class="aide-vide"><b>Aucune demande pour l'instant</b><span class="muted">Tes demandes et leurs réponses s'afficheront ici.</span></div>`}</div>`;
+}
+async function dessinerAdmin() {
+  const c = $("#aide-corps"); c.innerHTML = `<div class="aide-liste"><div class="aide-vide"><span class="spin"></span></div></div>`;
+  let L = [], A = [];
+  try {
+    L = (await sb.from("aide_demandes").select("*").eq("statut", "en_attente").order("created_at", { ascending: false }).limit(50)).data || [];
+    A = (await sb.from("aide_demandes").select("*").eq("type", "alerte").gte("created_at", new Date(Date.now() - 7 * 864e5).toISOString()).order("created_at", { ascending: false }).limit(20)).data || [];
+  } catch {}
+  const TYP = { seuil: "Dépassement de seuil", aide: "Demande", alerte: "Alerte" };
+  c.innerHTML = `<div class="aide-liste">${L.length ? L.map((d) => `<article class="aide-dem" data-id="${d.id}"><div class="row" style="justify-content:space-between;gap:8px"><b>${esc(d.nom || d.slug)}${d.demo ? ' <span class="aide-st s-gris">démo</span>' : ""}</b><small class="muted">${new Date(d.created_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small></div>
+    <div class="aide-tag">${TYP[d.type] || d.type}${d.diagnostic?.type ? " · " + esc(d.diagnostic.type) : ""}</div><p>${esc(d.message)}</p>
+    ${d.diagnostic?.resume ? `<div class="aide-rep"><b>Analyse :</b> ${esc(d.diagnostic.resume)}</div>` : ""}${d.type === "seuil" && d.diagnostic?.raison ? `<div class="aide-rep"><b>Seuil :</b> ${esc(d.diagnostic.raison)}</div>` : ""}
+    ${(d.ops || []).filter((o) => /^(maj_|creer_)/.test(o.op)).length ? `<div class="aide-rep">${d.ops.filter((o) => /^(maj_|creer_)/.test(o.op)).map((o) => `${o.op === "maj_vin" ? "Vin" : "Rangement"} : ${Object.entries(o.champs || {}).map(([k, v]) => `${esc(LIB_CH[k] || k)} → <b>${esc(v)}</b>`).join(", ")}`).join("<br>")}</div>` : ""}
+    <textarea class="aide-note" placeholder="Réponse pour ${esc(d.nom || "l'utilisateur")} (facultatif)" rows="2"></textarea>
+    <div class="aide-act-pied"><button type="button" class="btn sm" data-dec="non">Non</button><button type="button" class="btn sm primary" data-dec="oui">Oui${d.type === "seuil" ? ", relever le seuil" : ""}</button></div></article>`).join("") : `<div class="aide-vide"><b>Rien à valider</b><span class="muted">Les nouvelles demandes arriveront ici et par e-mail.</span></div>`}
+    ${A.length ? `<h3 class="aide-sous">Alertes de dépense · 7 derniers jours</h3>` + A.map((d) => `<article class="aide-dem al"><b>${esc(d.nom || d.slug)}</b><p>${esc(d.message)}</p><small class="muted">${new Date(d.created_at).toLocaleString("fr-FR")}</small></article>`).join("") : ""}</div>`;
+  c.querySelectorAll("[data-dec]").forEach((b) => (b.onclick = async () => {
+    const art = b.closest("[data-id]"); art.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    try { const r = await callFn("aide", { action: "decider", id: art.dataset.id, decision: b.dataset.dec, note: art.querySelector(".aide-note").value.trim() }); art.classList.add("fini"); art.querySelector(".aide-act-pied").innerHTML = `<span class="aide-st ${b.dataset.dec === "oui" ? "s-vert" : "s-rouge"}">${(STATUTS[r.statut] || ["Fait"])[0]}</span>`; compterAValider(); }
+    catch (e) { toast("Décision impossible : " + e.message); art.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+  }));
+}
+
+/* Seuils de dépense : avertissement + « Faire la demande » */
+const ACT_SEUIL = { scan: "le scan d'étiquettes", "plan-photo": "l'analyse de photos de cave", aide: "l'Aide" };
+function modalSeuil(info) {
+  modal(`<div class="seuil"><div class="seuil-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/></svg></div>
+    <h2>Limite d'utilisation atteinte</h2><p class="muted" style="margin:0">Tu as beaucoup utilisé ${esc(ACT_SEUIL[info.action] || "les fonctions intelligentes")} en peu de temps. Pour garder Cave gratuite, une limite protège chaque compte.</p>
+    ${info.raison ? `<div class="seuil-det">${esc(info.raison)}</div>` : ""}
+    <label class="f wide">Pourquoi as-tu besoin d'aller plus loin ?<textarea id="seuil-r" rows="3" placeholder="Ex. : j'inventorie toute ma cave ce week-end, environ 300 bouteilles."></textarea></label>
+    <div class="note">Valentin reçoit ta demande tout de suite. S'il accepte, ta limite est relevée pour un mois.</div>
+    <div class="dlg-foot"><button class="btn" value="x" formnovalidate>Plus tard</button><button class="btn primary" id="seuil-go" type="button">Faire la demande</button></div></div>`, () => {
+    $("#seuil-go").onclick = async () => {
+      $("#seuil-go").disabled = true;
+      try { await aideSession(); if (!enDemoLocale()) await callFn("aide", { action: "demande_seuil", raison: $("#seuil-r").value.trim(), details: info, demo: !!window.CAVE_DEMO }); else { await pause(500); AIDE.hist.unshift({ id: "s" + Date.now(), message: $("#seuil-r").value.trim() || "Demande de relèvement du seuil", created_at: new Date().toISOString(), statut: "en_attente", demo: true }); } closeModal(); toast("Demande envoyée à Valentin. Tu la suis dans Aide › Mes demandes."); }
+      catch (e) { $("#seuil-go").disabled = false; toast("Envoi impossible : " + e.message); }
+    };
+  });
+}
+
+/* ================= Assistant de création de cave ================= */
+const MODELES = [
+  { g: "Caves électriques", k: "ce50", nom: "Cave électrique 50 bouteilles", arm: { w: 0.6, h: 0.85, nb: 6, rangs: 1, cols: 8 } },
+  { g: "Caves électriques", k: "ce100", nom: "Cave électrique 100 bouteilles", arm: { w: 0.6, h: 1.4, nb: 9, rangs: 1, cols: 9, bas: true } },
+  { g: "Caves électriques", k: "ce150", nom: "Cave électrique 150 bouteilles", arm: { w: 0.6, h: 1.7, nb: 12, rangs: 1, cols: 9, bas: true } },
+  { g: "Caves électriques", k: "ce200", nom: "Cave électrique 200 bouteilles", arm: { w: 0.7, h: 1.85, nb: 13, rangs: 1, cols: 11, bas: true } },
+  { g: "Casiers bois", k: "g36", nom: "Casier bois 6 × 6", r: { type: "grille", forme: "grille", lignes: 6, colonnes: 6, largeur_m: 0.55, hauteur_m: 0.55 } },
+  { g: "Casiers bois", k: "g72", nom: "Casier bois 12 × 6", r: { type: "grille", forme: "grille", lignes: 12, colonnes: 6, largeur_m: 0.55, hauteur_m: 1.05 } },
+  { g: "Casiers bois", k: "cx", nom: "Casier en croix", r: { type: "grille", forme: "croix", lignes: 4, colonnes: 10, largeur_m: 0.5, hauteur_m: 0.5 } },
+  { g: "Casiers bois", k: "lo", nom: "Casier à losanges", r: { type: "grille", forme: "losange", lignes: 4, colonnes: 4, largeur_m: 0.9, hauteur_m: 0.55 } },
+  { g: "Casiers bois", k: "cs", nom: "Casier à cases", r: { type: "grille", forme: "cases", lignes: 10, colonnes: 1, largeur_m: 0.5, hauteur_m: 0.45 } },
+  { g: "Étagères", k: "et4", nom: "Étagère 4 niveaux", r: { type: "etagere", forme: "grille", lignes: 4, colonnes: 12, largeur_m: 0.9, hauteur_m: 1.6 } },
+  { g: "Étagères", k: "et5", nom: "Étagère métal 5 niveaux", r: { type: "etagere", forme: "grille", lignes: 5, colonnes: 14, largeur_m: 1, hauteur_m: 1.8 } },
+  { g: "Caisses et cartons", k: "c6", nom: "Caisse bois 6", r: { type: "caisse", forme: "vrac", lignes: 1, colonnes: 6, largeur_m: 0.35, hauteur_m: 0.2 } },
+  { g: "Caisses et cartons", k: "c12", nom: "Carton 12", r: { type: "caisse", forme: "vrac", lignes: 1, colonnes: 12, largeur_m: 0.4, hauteur_m: 0.3 } },
+];
+const ZONES = [["Sous l'escalier", "vrac"], ["Placard", "vrac"], ["Garage", "vrac"], ["Cellier", "vrac"], ["Cave du fond", "vrac"], ["Frigo à vin", "vrac"], ["Cartons à trier", "caisse"], ["Bar du salon", "vrac"]];
+const capAs = (r) => ["caisse", "vrac"].includes(r.type) ? r.colonnes : r.forme === "grille" || r.forme === "clayette" ? r.lignes * r.colonnes : geometrie(r.forme, r.largeur_m, r.hauteur_m, r.lignes, r.colonnes).slots.length;
+function lignesModele(m, qte = 1) {
+  if (m.arm) return clayettesArmoire(m.arm).map((x) => ({ nom: x.nom, type: "grille", forme: "clayette", lignes: x.lignes, colonnes: x.colonnes, largeur_m: +x.w.toFixed(3), hauteur_m: +x.h.toFixed(3), _arm: true }));
+  return [...Array(qte)].map((_, i) => ({ nom: qte > 1 ? `${m.nom} ${i + 1}` : m.nom, ...m.r }));
+}
+function miniRg(r) { try { const x = svgCasier({ id: "_m", nom: r.nom, libelle_lignes: "R", libelle_colonnes: "C", ...r }, 1); return `<svg viewBox="0 0 ${x.VW.toFixed(1)} ${x.VH.toFixed(1)}" aria-hidden="true">${x.svg}</svg>`; } catch { return ""; } }
+function miniArm(m) { try { const x = svgArmoire({ ...m.arm, cl: clayettesArmoire(m.arm) }); return x.svg ? `<svg viewBox="0 0 ${x.VW.toFixed(1)} ${x.VH.toFixed(1)}" aria-hidden="true">${x.svg}</svg>` : ""; } catch { return `<div class="as-arm"><i></i><i></i><i></i><i></i><i></i></div>`; } }
+
+/* Place automatiquement les nouveaux rangements : mur le moins rempli, 4 par niveau */
+function placerAuto(caveId, rows) {
+  const ex = S.d.rangements.filter((r) => r.cave_id === caveId);
+  if (rows.every((r) => r._arm)) { const n = rows.length; return rows.map((r, i) => ({ ...r, mur: "N", plan_col: Math.floor(ex.filter((e) => (e.mur || "N") === "N").length ? 1 : 0), plan_niv: i, ordre: ex.length + (n - 1 - i) })); }
+  const murs = ["N", "E", "O"], cpt = Object.fromEntries(murs.map((m) => [m, ex.filter((r) => (r.mur || "N") === m).length]));
+  let mur = murs.sort((a, b) => cpt[a] - cpt[b])[0], k = cpt[mur];
+  return rows.map((r, i) => { if (k >= 16) { murs.shift(); mur = murs[0] || "S"; k = ex.filter((e) => (e.mur || "N") === mur).length; } const o = { ...r, mur, plan_col: k % 4, plan_niv: Math.floor(k / 4), ordre: ex.length + i }; k++; return o; });
+}
+async function creerRangements(caveId, rows, silencieux) {
+  const pl = placerAuto(caveId, rows).map(({ _arm, ...r }) => ({ cave_id: caveId, libelle_lignes: "R", libelle_colonnes: r.forme === "clayette" ? "" : "C", ...r }));
+  if (window.CAVE_DEMO) { pl.forEach((r) => S.d.rangements.push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...r })); }
+  else await q(sb.from(T("rangements")).insert(pl));
+  if (!silencieux) { closeModal(); S.ui.cave = caveId; S.ui.mode = "3d"; toast(`${pl.length} rangement${pl.length > 1 ? "s" : ""} ajouté${pl.length > 1 ? "s" : ""} · ${pl.reduce((s, r) => s + capAs(r), 0)} places.`); if (window.CAVE_DEMO) go("vins"); else { await refresh(); go("vins"); } }
+}
+
+function assistantCave(caveId) {
+  if (!caveId) return toast("Crée d'abord une cave.");
+  const cave = S.d.caves.find((c) => c.id === caveId);
+  modal(`<div class="as"><div class="eyebrow">Assistant · ${esc(cave?.nom || "Ma cave")}</div><h2>Comment est rangée ta cave ?</h2>
+    <p class="muted" style="margin:0">Choisis la façon la plus simple pour toi. Tu pourras tout ajuster ensuite.</p>
+    <div class="as-tuiles">
+      <button type="button" class="as-tuile" data-as="photo"><span class="as-ic">${ICA.photo}</span><b>Prendre en photo</b><small>Cave reconnaît tes casiers et propose le plan.</small><em>Le plus rapide</em></button>
+      <button type="button" class="as-tuile" data-as="modeles"><span class="as-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><b>Modèles prêts</b><small>Cave électrique, casier bois, étagère, caisses…</small></button>
+      <button type="button" class="as-tuile" data-as="zones"><span class="as-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span><b>Sans plan</b><small>Juste des zones : « garage », « sous l'escalier »…</small></button>
+    </div><div class="dlg-foot"><button type="button" class="btn-link" id="as-detail">Saisie détaillée d'un casier</button><button class="btn" value="x" formnovalidate>Fermer</button></div></div>`, () => {
+    document.querySelectorAll("[data-as]").forEach((b) => (b.onclick = () => ({ photo: asPhoto, modeles: asModeles, zones: asZones })[b.dataset.as](caveId)));
+    $("#as-detail").onclick = () => formRangement(caveId);
+  });
+}
+function asModeles(caveId) {
+  const qte = {}; const groupes = [...new Set(MODELES.map((m) => m.g))];
+  modal(`<div class="as"><button type="button" class="btn-link as-ret" id="as-ret">← Retour</button><h2>Modèles prêts</h2><p class="muted" style="margin:0">Indique combien tu en as. Cave les place sur tes murs.</p>
+    ${groupes.map((g) => `<h3 class="as-g">${g}</h3><div class="as-cat">${MODELES.filter((m) => m.g === g).map((m) => { const l = lignesModele(m); const cap = l.reduce((s, r) => s + capAs(r), 0); return `<div class="as-mod" data-k="${m.k}"><div class="as-vis">${m.arm ? miniArm(m) : miniRg({ ...m.r, nom: m.nom })}</div><b>${esc(m.nom)}</b><small>${cap} places${m.arm ? ` · ${m.arm.nb} clayettes` : ""}</small><div class="as-step"><button type="button" data-m="-1" aria-label="Moins">−</button><span>0</span><button type="button" data-m="1" aria-label="Plus">+</button></div></div>`; }).join("")}</div>`).join("")}
+    <div class="as-bas"><span id="as-tot" class="muted">Rien de choisi</span><button type="button" class="btn primary" id="as-ok" disabled>Créer</button></div></div>`, () => {
+    $("#as-ret").onclick = () => assistantCave(caveId);
+    const maj = () => { let n = 0, c = 0; MODELES.forEach((m) => { const k = qte[m.k] || 0; if (k) { const l = lignesModele(m, 1); n += k * (m.arm ? 1 : 1); c += k * l.reduce((s, r) => s + capAs(r), 0); } }); $("#as-tot").innerHTML = n ? `<b>${n} rangement${n > 1 ? "s" : ""}</b> · ${c} places` : "Rien de choisi"; $("#as-ok").disabled = !n; };
+    document.querySelectorAll(".as-mod").forEach((d) => d.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { const k = d.dataset.k; qte[k] = Math.max(0, Math.min(30, (qte[k] || 0) + +b.dataset.m)); d.querySelector("span").textContent = qte[k]; d.classList.toggle("on", qte[k] > 0); maj(); })));
+    $("#as-ok").onclick = () => { const rows = []; MODELES.forEach((m) => { const k = qte[m.k] || 0; if (!k) return; if (m.arm) for (let i = 0; i < k; i++) rows.push(...lignesModele(m)); else rows.push(...lignesModele(m, k)); }); creerRangements(caveId, rows); };
+  });
+}
+function asZones(caveId) {
+  const sel = new Map();
+  modal(`<div class="as"><button type="button" class="btn-link as-ret" id="as-ret">← Retour</button><h2>Sans plan : tes zones</h2><p class="muted" style="margin:0">Pas de casier précis ? Crée simplement des zones. Tes bouteilles y seront rangées « en vrac », et tu les retrouveras quand même.</p>
+    <div class="as-zones">${ZONES.map(([z, t]) => `<button type="button" class="as-z" data-z="${esc(z)}" data-t="${t}" aria-pressed="false">${esc(z)}</button>`).join("")}</div>
+    <div class="row" style="gap:8px"><input id="as-zl" placeholder="Autre zone (ex. : armoire de l'entrée)" style="flex:1"><button type="button" class="btn" id="as-za">Ajouter</button></div>
+    <div class="as-bas"><span id="as-tot" class="muted">Choisis au moins une zone</span><button type="button" class="btn primary" id="as-ok" disabled>Créer</button></div></div>`, () => {
+    $("#as-ret").onclick = () => assistantCave(caveId);
+    const maj = () => { $("#as-tot").innerHTML = sel.size ? `<b>${sel.size} zone${sel.size > 1 ? "s" : ""}</b> · ${[...sel.keys()].map(esc).join(", ")}` : "Choisis au moins une zone"; $("#as-ok").disabled = !sel.size; };
+    const lier = (b) => (b.onclick = () => { const z = b.dataset.z; if (sel.has(z)) sel.delete(z); else sel.set(z, b.dataset.t); b.setAttribute("aria-pressed", sel.has(z)); maj(); });
+    document.querySelectorAll(".as-z").forEach(lier);
+    const aj = () => { const v = $("#as-zl").value.trim(); if (!v) return; $(".as-zones").insertAdjacentHTML("beforeend", `<button type="button" class="as-z" data-z="${esc(v)}" data-t="vrac" aria-pressed="true">${esc(v)}</button>`); sel.set(v, "vrac"); lier($(".as-zones").lastElementChild); $("#as-zl").value = ""; maj(); };
+    $("#as-za").onclick = aj; $("#as-zl").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); aj(); } };
+    $("#as-ok").onclick = () => creerRangements(caveId, [...sel].map(([z, t]) => ({ nom: z, type: t, forme: "vrac", lignes: 1, colonnes: t === "caisse" ? 12 : 60, largeur_m: 0.8, hauteur_m: 0.5 })));
+  });
+}
+/* Photo → plan */
+const PP_DEMO = { style: "piece", resume: "Une cave en pièce avec deux casiers bois à alvéoles, un casier en croix et une étagère.", rangements: [
+  { nom: "Casier bois gauche", type: "grille", forme: "grille", lignes: 8, colonnes: 6, quantite: 1, largeur_m: 0.6, hauteur_m: 0.8, profondeur: 1, confiance: 88, photo: 1, remarque: "" },
+  { nom: "Casier bois droit", type: "grille", forme: "grille", lignes: 8, colonnes: 6, quantite: 1, largeur_m: 0.6, hauteur_m: 0.8, profondeur: 1, confiance: 84, photo: 1, remarque: "" },
+  { nom: "Casier en croix", type: "grille", forme: "croix", lignes: 4, colonnes: 9, quantite: 1, largeur_m: 0.5, hauteur_m: 0.5, profondeur: 1, confiance: 72, photo: 1, remarque: "Bouteilles par triangle estimées" },
+  { nom: "Étagère haute", type: "etagere", forme: "grille", lignes: 3, colonnes: 10, quantite: 1, largeur_m: 0.9, hauteur_m: 1.2, profondeur: 1, confiance: 55, photo: 1, remarque: "Partiellement visible" }], conseils: ["Prends chaque mur de face, à 2 mètres.", "Allume la lumière pour bien voir les casiers."] };
+function asPhoto(caveId) {
+  let fichiers = [];
+  modal(`<div class="as"><button type="button" class="btn-link as-ret" id="as-ret">← Retour</button><h2>Ta cave en photo</h2><p class="muted" style="margin:0">Jusqu'à 4 photos : un mur par photo, de face, bien éclairé.</p>
+    <label class="as-drop" id="as-drop"><input type="file" accept="image/*" multiple id="as-f" hidden><span class="as-ic">${ICA.photo}</span><b>Choisir ou prendre des photos</b><small class="muted">JPEG ou HEIC · 4 au maximum</small></label>
+    <div class="as-vign" id="as-vign"></div><label class="f wide">Une précision ? (facultatif)<input id="as-ind" placeholder="Ex. : la cave électrique fait 150 bouteilles"></label>
+    <div class="as-bas"><span class="muted" id="as-n">Aucune photo</span><button type="button" class="btn primary" id="as-go" disabled>Analyser</button></div></div>`, () => {
+    $("#as-ret").onclick = () => assistantCave(caveId);
+    const maj = () => { $("#as-vign").innerHTML = fichiers.map((f, i) => `<figure><img src="${URL.createObjectURL(f)}" alt="Photo ${i + 1}"><figcaption>${i + 1}</figcaption></figure>`).join(""); $("#as-n").textContent = fichiers.length ? `${fichiers.length} photo${fichiers.length > 1 ? "s" : ""}` : "Aucune photo"; $("#as-go").disabled = !fichiers.length; };
+    $("#as-f").onchange = (e) => { fichiers = [...fichiers, ...e.target.files].slice(0, 4); maj(); };
+    $("#as-go").onclick = () => analyserPhotosCave(caveId, fichiers, $("#as-ind").value.trim());
+  });
+}
+async function analyserPhotosCave(caveId, fichiers, indice) {
+  const urls = fichiers.map((f) => URL.createObjectURL(f));
+  const z = $("#modal .as"); z.innerHTML = `<h2>Analyse de ta cave…</h2><div class="as-scan">${urls.map((u) => `<div class="as-sc"><img src="${u}" alt=""><i></i></div>`).join("")}</div><ol class="as-etapes"><li class="cur">Repérage des casiers</li><li>Comptage des places</li><li>Mesure des dimensions</li><li>Proposition du plan</li></ol>`;
+  const etapes = [...z.querySelectorAll(".as-etapes li")]; let e = 0; const tic = setInterval(() => { if (e < etapes.length - 1) { etapes[e].className = "ok"; etapes[++e].className = "cur"; } }, 1600);
+  let res;
+  try {
+    await aideSession();
+    if (enDemoLocale()) { AIDE.ppLocal++; await pause(4200); if (AIDE.ppLocal > 3) { clearInterval(tic); closeModal(); return modalSeuil({ code: "seuil", action: "plan-photo", raison: `${AIDE.ppLocal - 1} analyses de photos de cave en 24 h (seuil de démonstration : 3)` }); } res = JSON.parse(JSON.stringify(PP_DEMO)); }
+    else { const blobs = await Promise.all(fichiers.map((f) => compresser(f, 1600))); const images = await Promise.all(blobs.map(async (b) => ({ data: await b64(b), type: "image/jpeg" }))); res = await callFn("plan-photo", { images, indice }); }
+  } catch (err) { clearInterval(tic); if (err.info?.code === "seuil") return; z.innerHTML = `<h2>Analyse impossible</h2><p class="err">${esc(err.message)}</p><div class="dlg-foot"><button type="button" class="btn" id="as-ret2">Choisir un modèle à la place</button></div>`; $("#as-ret2").onclick = () => asModeles(caveId); return; }
+  clearInterval(tic); propositionPlan(caveId, res, urls);
+}
+function propositionPlan(caveId, res, urls) {
+  const L = res.rangements.map((r) => ({ ...r, on: true }));
+  const z = $("#modal .as");
+  const dessiner = () => {
+    const tot = L.filter((r) => r.on).reduce((s, r) => s + capAs(r) * (r.quantite || 1), 0);
+    z.innerHTML = `<button type="button" class="btn-link as-ret" id="as-ret">← Reprendre des photos</button><div class="eyebrow">Proposition</div><h2>Voici ce que je vois</h2><p class="muted" style="margin:0">${esc(res.resume || "")}${enDemoLocale() ? " <i>(analyse de démonstration)</i>" : ""}</p>
+      <div class="as-prop">${L.map((r, i) => `<div class="as-pc ${r.on ? "" : "off"}" data-i="${i}"><div class="as-vis">${miniRg(r)}</div><div class="as-pf">
+        <div class="row" style="justify-content:space-between;gap:6px"><input class="as-nom" value="${esc(r.nom)}" aria-label="Nom"><label class="as-sw"><input type="checkbox" ${r.on ? "checked" : ""}> Garder</label></div>
+        <div class="as-conf"><i style="width:${r.confiance}%;background:${r.confiance >= 75 ? "var(--up)" : r.confiance >= 55 ? "var(--mature)" : "var(--down)"}"></i><span>${r.confiance >= 75 ? "Sûr" : r.confiance >= 55 ? "À vérifier" : "Incertain"}</span></div>
+        <div class="as-ch"><label>Forme<select data-c="forme">${Object.entries(FORMES).map(([k, l]) => `<option value="${k}" ${r.forme === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>Rangées<input type="number" min="1" max="60" data-c="lignes" value="${r.lignes}"></label><label>Colonnes<input type="number" min="1" max="60" data-c="colonnes" value="${r.colonnes}"></label><label>Nombre<input type="number" min="1" max="30" data-c="quantite" value="${r.quantite || 1}"></label></div>
+        <small class="muted">${capAs(r) * (r.quantite || 1)} places${r.remarque ? " · " + esc(r.remarque) : ""}</small></div></div>`).join("")}</div>
+      ${(res.conseils || []).length ? `<div class="note">${res.conseils.map(esc).join(" · ")}</div>` : ""}
+      <div class="as-bas"><span><b>${L.filter((r) => r.on).length} rangements</b> · ${tot} places</span><button type="button" class="btn primary" id="as-ok">Construire ma cave</button></div>`;
+    $("#as-ret").onclick = () => asPhoto(caveId);
+    z.querySelectorAll(".as-pc").forEach((d) => { const r = L[+d.dataset.i];
+      d.querySelector(".as-nom").oninput = (e) => (r.nom = e.target.value);
+      d.querySelector(".as-sw input").onchange = (e) => { r.on = e.target.checked; dessiner(); };
+      d.querySelectorAll("[data-c]").forEach((x) => (x.onchange = () => { r[x.dataset.c] = x.dataset.c === "forme" ? x.value : Math.max(1, +x.value || 1); if (x.dataset.c === "forme") r.type = x.value === "vrac" ? "vrac" : r.type === "vrac" ? "grille" : r.type; dessiner(); })); });
+    $("#as-ok").onclick = () => { const rows = []; L.filter((r) => r.on).forEach((r) => { for (let k = 0; k < (r.quantite || 1); k++) rows.push({ nom: (r.quantite || 1) > 1 ? `${r.nom} ${k + 1}` : r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, largeur_m: r.largeur_m, hauteur_m: r.hauteur_m }); }); creerRangements(caveId, rows); };
+  };
+  dessiner();
+}
+/* Démo : une cave vide pour essayer l'assistant */
+function nouvelleCaveDemo() {
+  const id = crypto.randomUUID(); S.d.caves.push({ id, nom: "Ma nouvelle cave", lieu: "", plan: { ...PLAN_DEF }, created_at: new Date().toISOString() });
+  S.ui.cave = id; S.ui.mode = "3d"; go("vins"); setTimeout(() => assistantCave(id), 250);
 }
