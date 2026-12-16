@@ -828,3 +828,5 @@ body:has(.s3d-wrap .carte3d) .aide-fab{display:none}
 .orig-ch{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .orig-ch button{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:600;cursor:pointer}
 .orig-ch button[aria-pressed="true"]{background:var(--wine);border-color:var(--wine);color:#fff}
+/* 3D sur téléphone : cadre moins haut, pour voir les rangements plutôt que le sol */
+@media (max-width:760px){.s3d{height:min(58vh,112vw);min-height:300px}}
