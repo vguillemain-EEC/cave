@@ -812,7 +812,7 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=34"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=35"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
@@ -1783,7 +1783,7 @@ async function analyser() {
 }
 function scanVin(i) {
   SCAN.idx = i; const v = SCAN.tous[i]; SCAN.res = v; SCAN.coteVal = undefined; SCAN.coteP = null; // le prix est estimé après l'ajout, sur la fiche vérifiée
-  const ph = (v.photos || []).map((k) => SCAN.blobsTous?.[k]).filter(Boolean);
+  const ph = (v.photos || []).slice().sort((p, q) => p - q).map((k) => SCAN.blobsTous?.[k]).filter(Boolean); // la 1re photo prise (le recto) reste la photo principale
   SCAN.blobs = SCAN.tous.length > 1 ? ph : SCAN.blobsTous;
 }
 function vinSuivant() { if (SCAN.tous && SCAN.idx < SCAN.tous.length - 1) { scanVin(SCAN.idx + 1); vScan(); scrollTo(0, 0); return true; } return false; }
