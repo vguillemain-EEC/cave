@@ -229,9 +229,12 @@ export function monter(container, ctx) {
   const taquets = []; // [groupe, x, y, z] des taquets de grille
   for (const d of disp) {
     const { r, w, h } = d; const g = new THREE.Group(); g.position.set(d.x, d.y, d.z); g.rotation.y = d.rot;
+    const prof2 = r.forme === "etagere" && +plan.prof?.[r.id] > 1;
     if (r.forme === "etagere") {
-      // Étagère ouverte : une simple planche (béton dans une cave en pierre, bois sinon), les bouteilles posées dessus
-      panneau(g, w, 0.05, PROF + 0.06, 0, -h / 2 + EP - 0.025, 0.03, 0, style === "pierre" ? matBeton : matBois);
+      // Étagère ouverte : une simple planche (béton dans une cave en pierre, bois sinon), les bouteilles posées dessus.
+      // Sur 2 de profondeur, la planche est plus profonde : une rangée contre le mur, une devant.
+      const D = prof2 ? 0.64 : PROF + 0.06;
+      panneau(g, w, 0.05, D, 0, -h / 2 + EP - 0.025, -PROF / 2 + D / 2, 0, style === "pierre" ? matBeton : matBois);
     } else {
     // Caisson : fond, côtés, dessus, dessous
     panneau(g, w, h, EP, 0, 0, -PROF / 2 + EP / 2, 0, matFond);
@@ -318,7 +321,7 @@ export function monter(container, ctx) {
     { const gg = ["vrac", "caisse"].includes(r.type) ? geometrie(forme, w, h) : geometrie(forme, w, h, r.lignes, r.colonnes); slots.length = 0; slots.push(...gg.slots); }
     if (!slots.length) slots.push({ x: 0, y: -ih / 2 + BR });
     // Étiquette verte
-    const tag = etiquette(r.nom.replace(/^Casier\s*/i, "")); if (r.forme === "etagere") tag.position.set(-w / 2 + 0.06, -h / 2 + EP - 0.025, PROF / 2 + 0.062); else tag.position.set(-w / 2 + 0.06, -h / 2 + EP + 0.02, PROF / 2 + 0.002); g.add(tag);
+    const tag = etiquette(r.nom.replace(/^Casier\s*/i, "")); if (r.forme === "etagere") tag.position.set(-w / 2 + 0.06, -h / 2 + EP - 0.025, -PROF / 2 + (prof2 ? 0.64 : PROF + 0.06) + 0.002); else tag.position.set(-w / 2 + 0.06, -h / 2 + EP + 0.02, PROF / 2 + 0.002); g.add(tag);
     // Zone cliquable invisible
     const hit = new THREE.Mesh(new THREE.BoxGeometry(w, h, PROF), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.module = r; g.add(hit); cliquables.push(hit); boites.push(hit);
     scene.add(g); g.updateMatrixWorld(true);
@@ -332,7 +335,8 @@ export function monter(container, ctx) {
       for (let t = 0; t < slots.length && pris[k]; t++) k = (k + 1) % slots.length;
       const s = slots[k], tour = pris[k]++;
       // Bouteille de derrière : même place, reculée dans le casier (on voit son culot derrière celle de devant)
-      const local = new THREE.Vector3(s.x + (tour ? ((tour % 2) ? 0.018 : -0.018) : 0), s.y + (tour ? 0.01 : 0), arriere ? -0.3 : 0);
+      const zAv = prof2 ? 0.27 : 0, zAr = prof2 ? -0.02 : -0.3;
+      const local = new THREE.Vector3(s.x + (tour && !prof2 ? ((tour % 2) ? 0.018 : -0.018) : 0), s.y + (tour && !prof2 ? 0.01 : 0), arriere || (prof2 && tour) ? zAr : zAv);
       lieux.push({ pos: g.localToWorld(local), rot: d.rot, vin: vinPar.get(b.vin_id), b, ech: s.r ? Math.min(1, s.r / 0.039) : 1 });
     });
   }
