@@ -1447,7 +1447,7 @@ function vFiche() {
   }));
 }
 /** Places choisies sur le dessin du casier, par formulaire (plusieurs bouteilles = plusieurs ronds rouges). */
-const EMP_SEL = {};
+const EMP_SEL = {}, EMP_ACT = {};
 function choixEmplacement(prefix, avecAuto = false, qSel = "") {
   delete EMP_SEL[prefix];
   trierRangements();
@@ -1462,7 +1462,7 @@ document.addEventListener("change", (e) => {
   const sel = e.target.closest?.(".emp-r"); if (!sel) return;
   const p = sel.dataset.p, r = S.d.rangements.find((x) => x.id === sel.value), vide = `<option value="">${sel.dataset.auto ? "Automatique (1re place libre)" : "—"}</option>`;
   const L = $(`#${p}l`), C = $(`#${p}c`);
-  delete EMP_SEL[p];
+  delete EMP_SEL[p]; delete EMP_ACT[p];
   // Étagère : pas de rangée ni de colonne à choisir, on touche la place sur le dessin
   const etg = r && formeRg(r) === "etagere", lb = (el) => el?.closest("label");
   [L, C].forEach((el) => { const x = lb(el); if (x) x.style.display = etg ? "none" : ""; });
@@ -1477,9 +1477,9 @@ document.addEventListener("change", (e) => {
   const Q = sel.dataset.q ? $(sel.dataset.q) : null, nb = () => Math.max(1, Math.min(200, +(Q?.value) || 1));
   // Plusieurs bouteilles : on présélectionne les places (ronds rouges numérotés), chacune modifiable.
   const completer = (depart) => {
-    const K = casierRg(r), choix = (EMP_SEL[p] || []).filter((k) => K.libre(k)).slice(0, nb());
+    const K = casierRg(r), choix = (EMP_SEL[p] || []).filter((k) => k != null && K.libre(k)).slice(0, nb());
     choix.forEach((k) => K.reserver(k));
-    let k = choix.length ? choix[choix.length - 1] : (depart ?? 0);
+    let k = choix.length ? choix[choix.length - 1] : (depart ?? (K.dessus ? ARRK : 0)); // étagère vue de dessus : on commence par le fond
     while (choix.length < nb()) { k = K.proche(k); if (k == null) break; K.reserver(k); choix.push(k); }
     EMP_SEL[p] = choix;
   };
@@ -1487,11 +1487,16 @@ document.addEventListener("change", (e) => {
     if (!P) return; const K = casierRg(r);
     P.hidden = false;
     if (!Q) { const k = EMP_SEL[p]?.[0] ?? kSel(); P.innerHTML = `<div class="emp-plan-t">${k >= 0 ? `Place choisie : <b>${esc(K.nomK(k))}</b>` : "Touche une place libre dans le dessin"}</div><div class="rgk-wrap">${dessinRg(K, k)}</div>`; return; }
-    const choix = EMP_SEL[p] || [], n = nb(), manque = n - choix.length;
-    P.innerHTML = `<div class="emp-plan-t">${choix.length ? `${choix.length > 1 ? `${choix.length} places choisies` : "Place choisie"} : <b>${choix.map((k) => esc(K.nomK(k))).join(", ")}</b>` : "Aucune place choisie"}${manque > 0 ? ` · <span style="color:var(--rose,#E72B78)">${manque} à placer : touche une place libre</span>` : ""}<br><small>Touche un rond rouge pour l'enlever, puis une place libre pour la mettre ailleurs.</small></div><div class="rgk-wrap">${dessinRg(K, null)}</div>`;
+    // Une puce par bouteille : on choisit la bouteille, puis on touche sa place sur le dessin
+    const choix = EMP_SEL[p] || [], n = nb();
+    let a = EMP_ACT[p] ?? 0; if (a >= n) a = n - 1; EMP_ACT[p] = a;
+    P.innerHTML = `<div class="emp-plan-t">${n > 1 ? `<b>Où va chaque bouteille ?</b> Touche une bouteille, puis sa place sur le dessin.` : "Touche la place de la bouteille sur le dessin."}</div>
+      <div class="emp-chips">${Array.from({ length: n }, (_, i) => `<button type="button" class="emp-chip${i === a ? " on" : ""}${choix[i] == null ? " vide" : ""}" data-bi="${i}"><b>${i + 1}</b>${choix[i] != null ? esc(K.nomK(choix[i])) : "à placer"}</button>`).join("")}</div>
+      <div class="rgk-wrap">${dessinRg(K, null)}</div>`;
     const svg = P.querySelector("svg"); if (!svg) return;
     choix.forEach((k, i) => {
-      const c = svg.querySelector(`circle[data-k="${k}"]`); if (!c) return; c.classList.add("sel");
+      if (k == null) return;
+      const c = svg.querySelector(`circle[data-k="${k}"]`); if (!c) return; c.classList.add("sel"); if (i === a) c.classList.add("actif");
       const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
       t.setAttribute("x", c.getAttribute("cx")); t.setAttribute("y", c.getAttribute("cy")); t.setAttribute("class", "rgk-sel-n"); t.style.fontSize = (+c.getAttribute("r") * 0.95).toFixed(2) + "px"; t.textContent = String(i + 1); c.after(t);
     });
@@ -1500,13 +1505,17 @@ document.addEventListener("change", (e) => {
   C.onchange = () => { if (Q && kSel() >= 0) { EMP_SEL[p] = []; completer(kSel()); } else if (!Q) delete EMP_SEL[p]; dessiner(); };
   if (Q) Q.oninput = () => { completer(); dessiner(); };
   if (P) P.onclick = (ev) => {
+    const bi = ev.target.closest("[data-bi]"); if (bi) { EMP_ACT[p] = +bi.dataset.bi; return dessiner(); }
     const t = ev.target.closest("[data-k]"); if (!t) return; const k = +t.dataset.k;
     if (!Q) { const k0 = k % ARRK; L.value = String(Math.floor(k0 / NC) + 1); majC(); C.value = String((k0 % NC) + 1); EMP_SEL[p] = [k]; dessiner(); return; }
-    const choix = EMP_SEL[p] || (EMP_SEL[p] = []), i = choix.indexOf(k);
-    if (i >= 0) choix.splice(i, 1); else if (choix.length < nb()) choix.push(k); else choix[choix.length - 1] = k;
+    const choix = EMP_SEL[p] || (EMP_SEL[p] = []), i = choix.indexOf(k), n = nb();
+    if (i >= 0) { EMP_ACT[p] = i; return dessiner(); } // place déjà prise par une de ces bouteilles : on la sélectionne
+    const a = Math.min(EMP_ACT[p] ?? 0, n - 1); choix[a] = k;
+    // bouteille suivante sans place, sinon on reste sur celle-ci
+    for (let j = 1; j <= n; j++) { const b = (a + j) % n; if (choix[b] == null) { EMP_ACT[p] = b; break; } }
     dessiner();
   };
-  if (Q) completer(0);
+  if (Q) completer();
   dessiner();
 });
 function placesLibres(rid, n, l0, c0) {
@@ -1525,8 +1534,8 @@ function placesLibres(rid, n, l0, c0) {
 function placesChoisies(p, n) {
   const rid = $(`#${p}r`)?.value, r = S.d.rangements.find((x) => x.id === rid), choix = EMP_SEL[p];
   if (r && choix?.length && !["caisse", "vrac"].includes(r.type)) {
-    const K = casierRg(r), res = choix.map((k) => K.reserver(k)).filter(Boolean);
-    let k = choix[choix.length - 1];
+    const K = casierRg(r), res = choix.filter((k) => k != null).map((k) => K.reserver(k)).filter(Boolean);
+    let k = choix.filter((x) => x != null).pop() ?? 0;
     while (res.length < n) { k = K.proche(k); if (k == null) break; res.push(K.reserver(k)); }
     while (res.length < n) res.push({});
     return res.slice(0, n);
@@ -1797,13 +1806,22 @@ function formulaireAjout(z) {
   const et = r.etiquette || {}, es = r.estimation || {}, wa = depuisWineapi(r.wineapi);
   // Champs à vérifier (lecture peu sûre ou écart entre sources) et à compléter (vides alors qu'ils comptent)
   const IMPORTANTS = ["domaine", "cuvee", "appellation", "region", "millesime", "couleur"], AVERIF = [], ACOMPL = [];
+  const meme = (a, b) => String(a).toLowerCase().replace(/\s+/g, " ").trim() === String(b).toLowerCase().replace(/\s+/g, " ").trim();
+  const proche = (a, b) => { const x = String(a).toLowerCase(), y = String(b).toLowerCase(); return x.includes(y) || y.includes(x); };
+  // Vin trouvé en ligne d'un autre domaine que celui bien lu sur l'étiquette : on ne s'en sert pas pour signaler des écarts
+  const autreVin = et.domaine?.valeur && wa.domaine && !proche(et.domaine.valeur, wa.domaine) && (et.domaine.confiance ?? 0) >= 85;
   const lignes = CHAMPS.slice(0, 11).map(([k, l, t]) => {
-    const lu = et[k]?.valeur ?? null, conf = et[k]?.confiance ?? 0, src = wa[k] ?? (k === "gamme" ? es.gamme : null);
+    const lu = et[k]?.valeur ?? null, conf = et[k]?.confiance ?? 0, src0 = wa[k] ?? (k === "gamme" ? es.gamme : null), src = autreVin && k !== "gamme" ? null : src0;
     const val = lu ?? src ?? "";
-    const conflit = lu != null && src != null && String(lu).toLowerCase().trim() !== String(src).toLowerCase().trim();
-    const etat = String(val).trim() === "" ? (IMPORTANTS.includes(k) ? "manque" : "") : (lu != null && conf < 85) || conflit ? "verif" : "";
+    const conflit = lu != null && src != null && !meme(lu, src) && !proche(lu, src);
+    const etat = String(val).trim() === "" ? (IMPORTANTS.includes(k) ? "manque" : "") : conflit || (lu != null && conf < 80) ? "verif" : "";
     if (etat === "verif") AVERIF.push([k, l]); if (etat === "manque") ACOMPL.push([k, l]);
-    return `<div class="cmpr ${etat}" data-champ="${k}"><div class="l muted">${l}${etat ? `<span class="etat-b">${etat === "verif" ? "À vérifier" : "À compléter"}</span>` : ""}${lu != null ? `<span class="conf ${conf >= 85 ? "ok" : "mid"} m">lu ${conf} %</span>` : ""}</div><div class="e">${lu != null ? `<span class="t">${esc(lu)}</span><span class="conf ${conf >= 85 ? "ok" : "mid"}">lu ${conf} %</span>` : '<span class="muted">—</span>'}</div><div class="w${src != null ? "" : " vide"}" style="color:var(--wine)">${src != null ? `<span class="m muted">${esc(r.source || (r.wineapi ? "wineapi.io" : "Source"))} : </span>${esc(src)}` : '<span class="muted">—</span>'}${conflit ? `<div class="conflict">Écart avec l'étiquette</div>` : ""}</div><div class="v">${champInput(k, t, val, "n")}</div></div>`;
+    // Ce qu'il faut faire, en clair, avec un bouton pour chaque choix
+    const fx = etat === "verif" ? (conflit
+        ? `<div class="fx"><div class="fx-t">L'étiquette et la base en ligne ne disent pas la même chose :</div><div class="fx-ch"><button type="button" data-pick="${k}" data-val="${esc(lu)}" class="on"><small>Étiquette</small>${esc(lu)}</button><button type="button" data-pick="${k}" data-val="${esc(src)}"><small>En ligne</small>${esc(src)}</button></div></div>`
+        : `<div class="fx"><div class="fx-t">Lecture pas sûre (${conf} %) : est-ce bien ça ?</div><div class="fx-ch"><button type="button" data-okc="${k}">✓ Oui, c'est bon</button></div></div>`)
+      : etat === "manque" ? `<div class="fx"><div class="fx-t">Pas trouvé : remplis-le si tu le connais.</div></div>` : "";
+    return `<div class="cmpr ${etat}" data-champ="${k}">${etat ? `<div class="fx-h"><span class="etat-b">${etat === "verif" ? "À vérifier" : "À compléter"}</span><b>${l}</b></div>${fx}` : ""}<div class="l muted"${etat ? " hidden" : ""}>${l}${lu != null ? `<span class="conf ${conf >= 85 ? "ok" : "mid"} m">lu ${conf} %</span>` : ""}</div><div class="e">${lu != null ? `<span class="t">${esc(lu)}</span><span class="conf ${conf >= 85 ? "ok" : "mid"}">lu ${conf} %</span>` : '<span class="muted">—</span>'}</div><div class="w${src != null ? "" : " vide"}" style="color:var(--wine)">${src != null ? `<span class="m muted">${esc(r.source || (r.wineapi ? "wineapi.io" : "Source"))} : </span>${esc(src)}` : '<span class="muted">—</span>'}${conflit ? `<div class="conflict">Écart avec l'étiquette</div>` : ""}</div><div class="v">${champInput(k, t, val, "n")}</div></div>`;
   }).join("");
   const garde = [["maturite_debut", "Maturité dès"], ["apogee_debut", "Apogée de"], ["apogee_fin", "Apogée à"], ["declin_debut", "Déclin dès"]];
   const cep = (r.wineapi?.grapes?.length ? r.wineapi.grapes.map((g) => ({ nom: g.name, pct: null })) : es.cepages || []);
@@ -1812,9 +1830,8 @@ function formulaireAjout(z) {
   z.innerHTML = `<div class="grid">
     ${SCAN.tous?.length > 1 ? `<div class="banner" style="grid-column:1/-1"><span><b>Vin ${SCAN.idx + 1} sur ${SCAN.tous.length}</b> · ${SCAN.tous.length} vins différents détectés sur tes photos. Vérifie celui-ci et ajoute-le : le suivant s'affichera ensuite.</span></div>` : ""}
     <section class="card c8"><div class="row" style="justify-content:space-between"><h2>${SCAN.mode === "saisie" ? "Saisie manuelle" : "Lu sur l'étiquette / Complété automatiquement"}</h2>${r.duree_ms ? `<span class="chip">${(r.duree_ms / 1000).toFixed(1)} s</span>` : ""}</div>
-      ${SCAN.res ? `<div class="a-faire" id="a-faire">${AVERIF.length ? `<div><b class="af-v">À vérifier (${AVERIF.length})</b> ${AVERIF.map(([k, l]) => `<button type="button" class="af-c v" data-aller="${k}">${l}</button>`).join("")}</div>` : ""}
-        <div><b class="af-m">À compléter</b> ${ACOMPL.map(([k, l]) => `<button type="button" class="af-c m" data-aller="${k}">${l}</button>`).join("")}${[["prix_achat", "Prix d'achat"], ["fournisseur", "Fournisseur"], ...(es.apogee_debut ? [] : [["apogee_debut", "Garde"]])].map(([k, l]) => `<button type="button" class="af-c m" data-aller="${k}">${l}</button>`).join("")}</div>
-        <small class="muted">Touche un champ pour y aller. Le reste a été lu avec confiance.</small></div>` : ""}
+      ${SCAN.res ? `<div class="a-faire" id="a-faire"><div class="af-l"><b id="af-n"></b><small id="af-d"></small></div><button type="button" class="btn sm primary" id="af-go">Suivant →</button></div>
+      ${autreVin ? `<div class="note">Le vin trouvé en ligne (${esc(wa.domaine)}) n'est pas le tien : seules les infos de l'étiquette sont gardées.</div>` : ""}` : ""}
       ${SCAN.mode === "saisie" && !SCAN.res ? `<div class="form">${CHAMPS.slice(0, 11).map(([k, l, t]) => `<label class="f">${l}${champInput(k, t, "", "n")}</label>`).join("")}</div>` :
       `<div class="cmp4"><div class="cmpr h"><div>Champ</div><div>Étiquette</div><div>${esc(r.source || (r.wineapi ? "wineapi.io" : "Sources"))}</div><div>Valeur retenue</div></div>${lignes}</div>
       <div class="src">Sources :${r.sources?.etiquette ? `<span class="s">${esc(r.sources.etiquette)}</span>` : ""}${r.wineapi ? `<span class="s">wineapi.io${r.wineapi_confiance ? " · confiance " + Math.round(r.wineapi_confiance * (r.wineapi_confiance <= 1 ? 100 : 1)) + " %" : ""}</span>` : `<span>· vin non trouvé sur wineapi.io</span>`}${r.source ? `<span class="s">${esc(r.source)}</span>` : ""}</div>
@@ -1835,10 +1852,18 @@ function formulaireAjout(z) {
       <button class="btn primary" id="save">Ajouter à la cave</button><button class="btn" id="cancel">${SCAN.tous?.length > 1 && SCAN.idx < SCAN.tous.length - 1 ? "Passer ce vin" : "Annuler"}</button></section></div>`;
   $("#cancel").onclick = () => { if (vinSuivant()) return; SCAN = { mode: SCAN.mode, fichiers: [], res: null }; vScan(); };
   $("#save").onclick = enregistrerScan;
-  // « À vérifier / À compléter » : toucher un nom amène au champ ; un champ rempli ou relu perd son signal
-  z.querySelectorAll("[data-aller]").forEach((b) => (b.onclick = () => { const el = $(`#n_${b.dataset.aller}`); if (!el) return; el.scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => el.focus({ preventScroll: true }), 350); }));
-  const vu = (e) => { const id = (e.target.id || "").replace(/^n_/, ""); if (!id || !String(e.target.value || "").trim()) return; const row = z.querySelector(`.cmpr[data-champ="${id}"]`); if (row) { row.classList.remove("verif", "manque"); row.querySelector(".etat-b")?.remove(); } z.querySelector(`[data-aller="${id}"]`)?.classList.add("ok"); };
-  z.addEventListener("change", vu); z.addEventListener("focusout", vu);
+  // À vérifier / à compléter : un compteur en haut, « Suivant » amène au prochain champ, chaque choix se fait d'un geste
+  ["prix_achat", "fournisseur"].forEach((k) => { const f = $(`#n_${k}`)?.closest("label"); if (f && !$(`#n_${k}`).value) f.classList.add("a-compl"); });
+  const reste = () => [...z.querySelectorAll(".cmpr.verif, .cmpr.manque, label.a-compl")];
+  const compter = () => { const r = reste(), v = z.querySelectorAll(".cmpr.verif").length, m = r.length - v; const n = $("#af-n"); if (!n) return;
+    n.textContent = r.length ? `${r.length} info${r.length > 1 ? "s" : ""} à regarder` : "Tout est vérifié ✓"; $("#af-d").textContent = r.length ? [v ? `${v} à vérifier` : "", m ? `${m} à compléter` : ""].filter(Boolean).join(" · ") : "Tu peux ajouter la bouteille.";
+    $("#af-go").hidden = !r.length; $("#a-faire").classList.toggle("fini", !r.length); };
+  const regle = (row) => { if (!row) return; row.classList.remove("verif", "manque", "a-compl"); row.classList.add("regle"); compter(); };
+  $("#af-go") && ($("#af-go").onclick = () => { const r = reste()[0]; if (!r) return; r.scrollIntoView({ block: "center", behavior: "smooth" }); r.classList.add("clignote"); setTimeout(() => r.classList.remove("clignote"), 1200); const el = r.querySelector("input,select,textarea"); if (el && r.classList.contains("manque") || r.classList.contains("a-compl")) setTimeout(() => el?.focus({ preventScroll: true }), 400); });
+  z.querySelectorAll("[data-pick]").forEach((b) => (b.onclick = () => { const k = b.dataset.pick, el = $(`#n_${k}`); if (el) { if (el.tagName === "SELECT" && ![...el.options].some((o) => o.value === b.dataset.val)) el.add(new Option(b.dataset.val, b.dataset.val)); el.value = b.dataset.val; } b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); regle(b.closest(".cmpr")); }));
+  z.querySelectorAll("[data-okc]").forEach((b) => (b.onclick = () => { b.textContent = "✓ Vérifié"; regle(b.closest(".cmpr")); }));
+  const vu = (e) => { const el = e.target; if (!el.id?.startsWith("n_") || !String(el.value || "").trim()) return; const row = el.closest(".cmpr.manque, .cmpr.verif, label.a-compl"); if (row && (row.classList.contains("manque") || row.classList.contains("a-compl") || e.type === "change")) regle(row); };
+  z.addEventListener("change", vu); z.addEventListener("focusout", vu); compter();
 }
 async function enregistrerScan() {
   const btn = $("#save"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
@@ -1887,7 +1912,9 @@ async function enregistrerScan() {
     const etiq = SCAN.mode === "etiquette";
     SCAN = { mode: "etiquette", fichiers: [], res: null };
     go("vin-" + vin.id);
-    if (etiq) modal(`<h2>Bouteille ajoutée ✓</h2><p class="muted" style="margin:0">${esc(nomVin(vin))}</p><div class="dlg-foot"><button class="btn" value="x" formnovalidate>Voir la fiche</button><button type="button" class="btn primary" id="vsuiv">Scanner le vin suivant</button></div>`, () => ($("#vsuiv").onclick = () => { closeModal(); SCAN = { mode: "etiquette", fichiers: [], res: null, base: {} }; go("scan"); }));
+    const vu = S.d.vins.find((x) => x.id === vin.id) || vin, val = valU(vu);
+    if (etiq) modal(`<h2>Bouteille${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""} ✓</h2><p class="muted" style="margin:0">${esc(nomVin(vu))}</p>
+      <div class="ajout-val">${val != null ? `<span>Valeur estimée</span><b>${eur(val)}</b><small>${n > 1 ? `soit ${eur(val * n)} pour les ${n} bouteilles` : "par bouteille"}</small>` : `<span>Prix pas encore trouvé</span><small>Cave le cherchera de nouveau cette nuit.</small>`}</div><div class="dlg-foot"><button class="btn" value="x" formnovalidate>Voir la fiche</button><button type="button" class="btn primary" id="vsuiv">Scanner le vin suivant</button></div>`, () => ($("#vsuiv").onclick = () => { closeModal(); SCAN = { mode: "etiquette", fichiers: [], res: null, base: {} }; go("scan"); }));
   } catch (e) { btn.disabled = false; btn.textContent = "Ajouter à la cave"; toast("Enregistrement impossible : " + e.message); }
 }
 
@@ -1939,13 +1966,16 @@ function casierRg(r) {
   const av = new Map(), ar = new Map();
   for (const p of placer(r, g.slots, bs)) { const m = p.arriere ? ar : av; if (!m.has(p.k)) m.set(p.k, p.b); }
   // Une place « derrière » choisie exprès est notée k + ARRK (étagère sur 2 de profondeur, vue de dessus)
-  const libre = (k) => { if (vrac) return false; if (k >= ARRK) { const k0 = k - ARRK; return pr > 1 && k0 < g.slots.length && !ar.has(k0); } return k >= 0 && k < g.slots.length && (!av.has(k) || (pr > 1 && !ar.has(k))); };
-  const reserver = (k) => { if (!libre(k)) return null; const force = k >= ARRK, k0 = force ? k - ARRK : k, arr = force || av.has(k0), p = { rangement_id: r.id, ligne: Math.floor(k0 / C) + 1, colonne: (k0 % C) + 1, emplacement: arr ? ARR : null }; (arr ? ar : av).set(k0, p); return p; };
-  const etg = forme === "etagere";
+  // Étagère sur 2 de profondeur vue de dessus : chaque place est précise (k = devant, k + ARRK = derrière)
+  const etg = forme === "etagere", dessus = etg && pr > 1 && (r.lignes || 1) === 1;
+  const libre = (k) => { if (vrac) return false; if (k >= ARRK) { const k0 = k - ARRK; return pr > 1 && k0 < g.slots.length && !ar.has(k0); } return k >= 0 && k < g.slots.length && (!av.has(k) || (!dessus && pr > 1 && !ar.has(k))); };
+  const reserver = (k) => { if (!libre(k)) return null; const force = k >= ARRK, k0 = force ? k - ARRK : k, arr = force || (!dessus && av.has(k0)), p = { rangement_id: r.id, ligne: Math.floor(k0 / C) + 1, colonne: (k0 % C) + 1, emplacement: arr ? ARR : null }; (arr ? ar : av).set(k0, p); return p; };
   const nomK = (k) => { const der = k >= ARRK, k0 = der ? k - ARRK : k, sl = g.slots[k0]; const base = etg && sl?.c ? `place ${sl.c}${r.lignes > 1 ? `, couche ${sl.l}` : ""}` : grille && sl?.l ? `${labL(r, sl.l)}${r.libelle_lignes === "ABC" ? "" : " "}${labC(r, sl.c)}` : `n° ${k0 + 1}`; return pr > 1 && etg ? `${base} · ${der ? "derrière" : "devant"}` : base; };
-  const suivant = (k0 = 0) => { const n = g.slots.length; for (let i = 0; i < n; i++) { const k = (Math.max(0, k0) + i) % n; if (libre(k)) return k; } return null; };
+  const suivant = (k0 = 0) => { if (dessus) return proche(k0); const n = g.slots.length; for (let i = 0; i < n; i++) { const k = (Math.max(0, k0) + i) % n; if (libre(k)) return k; } return null; };
   // Rond jaune : la place libre juste à côté de la dernière (à droite d'abord, puis la plus proche), jamais une place au hasard.
   const proche = (k0 = 0, sauf = []) => {
+    // Vue de dessus : on remplit colonne par colonne, le fond puis le devant, de gauche à droite
+    if (dessus) { const ordre = g.slots.flatMap((_, k) => [ARRK + k, k]), i0 = Math.max(0, ordre.indexOf(k0)); for (let i = 0; i < ordre.length; i++) { const k = ordre[(i0 + i) % ordre.length]; if (libre(k) && !sauf.includes(k)) return k; } return null; }
     if (k0 >= ARRK) { if (libre(k0) && !sauf.includes(k0)) return k0; k0 -= ARRK; } // place « derrière » choisie : on y reste
     const o = g.slots[k0] ? g.slots[k0] : g.slots[0]; if (!o) return null;
     if (g.slots[k0] && libre(k0) && !sauf.includes(k0)) return k0;
@@ -1958,7 +1988,7 @@ function casierRg(r) {
     return best;
   };
   const cap = vrac ? 0 : g.slots.length * pr, libres = vrac ? 0 : g.slots.reduce((t, _, k) => t + (av.has(k) ? 0 : 1) + (pr > 1 && !ar.has(k) ? 1 : 0), 0);
-  return { r, forme, w, h, g, pr, vrac, grille, av, ar, nb: bs.length, cap, libres, libre, reserver, nomK, suivant, proche };
+  return { r, forme, w, h, g, pr, vrac, grille, dessus, av, ar, nb: bs.length, cap, libres, libre, reserver, nomK, suivant, proche };
 }
 function bouteilleRg(u, x, y, R, v, i, arriere = false, bid = "") {
   return `<g class="rgk-b"${bid ? ` data-b="${bid}"` : ""}>${culBouteille(u, x, y, R, i, true, arriere)}<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="${(R * 0.36).toFixed(2)}" style="fill:${COL[v?.couleur] || COL.autre}" stroke="#000" stroke-opacity=".45" stroke-width="${(R * 0.07).toFixed(2)}"${arriere ? ' opacity=".6"' : ""}/><title>${esc(v ? nomVin(v) : "?")}${arriere ? " (arrière)" : ""}${bid ? " · toucher pour la retirer" : ""}</title></g>`;
