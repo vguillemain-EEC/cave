@@ -741,3 +741,4 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .pp-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .pp-plus{align-self:flex-start}
 .pp-det .as-nom{width:100%}
+.pp-phs{align-items:flex-start}

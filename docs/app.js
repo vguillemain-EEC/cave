@@ -1027,7 +1027,9 @@ function rangerIci(rid, l, c) {
   });
 }
 function formCave(c = null) {
-  modal(`<h2>${c ? "Modifier la cave" : "Nouvelle cave"}</h2><div class="form">
+  // Création : nom et type seulement ; les photos et les rangements viennent à l'étape suivante (« Configurer ta cave »)
+  const creation = !c || !!S.apresCave;
+  modal(`${creation ? `<div class="eyebrow">Étape 1 sur 3 · Ta cave</div>` : ""}<h2>${c && !creation ? "Modifier la cave" : "Nouvelle cave"}</h2><div class="form">
     <label class="f wide">Nom<input id="cn" required value="${esc(c?.nom ?? "")}" placeholder="Cave principale"></label>
     <label class="f">Lieu<input id="cl" value="${esc(c?.lieu ?? "")}" placeholder="Maison, sous-sol"></label>
     <label class="f">Température (°C)<input id="ct" type="number" step="0.5" value="${esc(c?.temperature ?? "")}"></label>
@@ -1035,12 +1037,12 @@ function formCave(c = null) {
     <label class="f">Type de cave<select id="cty">${Object.entries(STYLES_CAVE).map(([k, l]) => `<option value="${k}" ${(c?.plan?.style || "piece") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <div class="f wide" id="arm"></div>
     <div class="f wide"><span>Fond de la 3D</span><div id="cfo">${grilleFonds(c ? c.plan?.fond || "lin" : "auto")}</div></div>
-    <div class="f wide"><span>Photos de la cave <small class="muted">(jusqu'à ${MAX_PH_CAVE})</small></span>
+    ${creation ? "" : `<div class="f wide"><span>Photos de la cave <small class="muted">(jusqu'à ${MAX_PH_CAVE})</small></span>
       <div class="ph-cave" id="phc"></div>
       <label class="btn sm ph-add"><input type="file" id="phin" accept="image/*" multiple hidden>+ Ajouter des photos</label>
-      <small class="muted">Un mur par photo, de face et bien éclairé. Cave reconnaît tes étagères et tes casiers, et construit la 3D tout seul. Les photos restent privées.</small></div></div>
-    <div class="dlg-foot">${c ? `<button class="btn danger" id="del" type="button">Supprimer</button>` : ""}<button class="btn" value="x" formnovalidate>Annuler</button><button class="btn primary" id="ok" type="button">Enregistrer</button></div>`, () => {
-    const ph = photosCave(c?.id);
+      <small class="muted">Un mur par photo, de face et bien éclairé. Les photos restent privées.</small></div>`}</div>
+    <div class="dlg-foot">${c ? `<button class="btn danger" id="del" type="button">Supprimer</button>` : ""}<button class="btn" value="x" formnovalidate>Annuler</button><button class="btn primary" id="ok" type="button">${creation ? "Suivant →" : "Enregistrer"}</button></div>`, () => {
+    const ph = creation ? { blobs: () => [], envoyer: async () => 0 } : photosCave(c?.id);
     const sansRg = !c || !S.d.rangements.some((x) => x.cave_id === c.id);
     const arm = () => {
       const z = $("#arm"); if ($("#cty").value !== "armoire" || !sansRg) { z.innerHTML = $("#cty").value === "armoire" && !sansRg ? `<small class="muted">Les clayettes de cette cave se modifient dans « Ajouter un rangement ».</small>` : ""; return; }
@@ -1083,7 +1085,8 @@ function formCave(c = null) {
       const nb = await ph.envoyer(id);
       const f = S.apresCave; S.apresCave = null; closeModal();
       // Des photos de la cave : on les analyse tout de suite pour construire les rangements
-      if (aAnalyser.length) { S.apresConstr = f ? () => f(id, true) : null; refresh().then(() => { S.ui.cave = id; analyserDirect(id, aAnalyser); }); }
+      if (creation && sty !== "armoire") { S.apresConstr = f ? () => f(id, true) : null; refresh().then(() => { S.ui.cave = id; go("vins"); setTimeout(() => assistantCave(id, true), 150); }); }
+      else if (aAnalyser.length) { S.apresConstr = f ? () => f(id, true) : null; refresh().then(() => { S.ui.cave = id; analyserDirect(id, aAnalyser); }); }
       else { toast(nb ? `Cave enregistrée avec ${nb} photo${nb > 1 ? "s" : ""}.` : "Cave enregistrée."); refresh().then(() => f && f(id)); }
     };
     if (c) $("#del").onclick = async () => {
@@ -2453,7 +2456,7 @@ function etapeCreation() {
   if (TUTO) return finTuto();
   const m = modal(`<div class="creer"><div class="eyebrow">Étape 1 · la plus importante</div><h2>Créez votre cave</h2>
     <p class="muted" style="margin:0">Votre cave sera <b>modélisée en 3D</b>, casier par casier. Vous y retrouverez chacun de vos vins à sa place, et toutes les fonctions que vous venez de voir s'appliqueront à vos bouteilles.</p>
-    <ol class="creer-et"><li><b>Nommez votre cave</b> et ajoutez quelques photos des murs : elles servent à la modéliser.</li><li><b>Décrivez vos casiers</b> (grilles, losanges, étagères, vrac).</li><li><b>Ajoutez vos vins</b>, de la façon qui vous convient :</li></ol>
+    <ol class="creer-et"><li><b>Nommez votre cave</b> et choisissez son type.</li><li><b>Configurez-la</b> : prenez vos murs en photo, Cave reconnaît vos étagères et vos casiers.</li><li><b>Ajoutez vos vins</b>, de la façon qui vous convient :</li></ol>
     <div class="creer-choix">${Object.entries(METHODES).map(([k, [t, x, ic]]) => `<button type="button" class="creer-opt" data-meth="${k}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ic}</svg><span><b>${t}</b><small>${x}</small></span></button>`).join("")}</div>
     ${S.demo ? `<button type="button" class="btn-link" id="encore" style="align-self:center">Explorer encore la démo</button>` : ""}</div>`, (dlg) => {
     dlg.oncancel = (e) => { if (dlg.querySelector(".creer-choix")) e.preventDefault(); };
@@ -2871,16 +2874,16 @@ async function creerRangements(caveId, rows, silencieux, style) {
   }
 }
 
-function assistantCave(caveId) {
+function assistantCave(caveId, etape = false) {
   if (!caveId) return toast("Crée d'abord une cave.");
   const cave = S.d.caves.find((c) => c.id === caveId);
-  modal(`<div class="as"><div class="eyebrow">Assistant · ${esc(cave?.nom || "Ma cave")}</div><h2>Comment est rangée ta cave ?</h2>
-    <p class="muted" style="margin:0">Choisis la façon la plus simple pour toi. Tu pourras tout ajuster ensuite.</p>
+  modal(`<div class="as"><div class="eyebrow">${etape ? "Étape 2 sur 3 · Configurer ta cave" : `Assistant · ${esc(cave?.nom || "Ma cave")}`}</div><h2>Comment est rangée ta cave ?</h2>
+    <p class="muted" style="margin:0">${etape ? "Le plus simple : prends tes murs en photo. Cave reconnaît tes étagères et tes casiers, et construit ta cave en 3D." : "Choisis la façon la plus simple pour toi. Tu pourras tout ajuster ensuite."}</p>
     <div class="as-tuiles">
       <button type="button" class="as-tuile" data-as="photo"><span class="as-ic">${ICA.photo}</span><b>Prendre en photo</b><small>Cave reconnaît tes casiers et propose le plan.</small><em>Le plus rapide</em></button>
       <button type="button" class="as-tuile" data-as="modeles"><span class="as-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><b>Modèles prêts</b><small>Cave électrique, casier bois, étagère, caisses…</small></button>
       <button type="button" class="as-tuile" data-as="zones"><span class="as-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span><b>Sans plan</b><small>Juste des zones : « garage », « sous l'escalier »…</small></button>
-    </div><div class="dlg-foot"><button type="button" class="btn-link" id="as-detail">Saisie détaillée d'un casier</button><button class="btn" value="x" formnovalidate>Fermer</button></div></div>`, () => {
+    </div><div class="dlg-foot"><button type="button" class="btn-link" id="as-detail">Saisie détaillée d'un casier</button><button class="btn" value="x" formnovalidate>${etape ? "Plus tard" : "Fermer"}</button></div></div>`, () => {
     document.querySelectorAll("[data-as]").forEach((b) => (b.onclick = () => ({ photo: asPhoto, modeles: asModeles, zones: asZones })[b.dataset.as](caveId)));
     $("#as-detail").onclick = () => formRangement(caveId);
   });
@@ -2921,7 +2924,13 @@ const PP_DEMO = { style: "pierre", resume: "Une cave voûtée avec deux étagèr
   { nom: "Casier bois", type: "grille", forme: "grille", lignes: 6, colonnes: 6, largeur_m: 0.55, hauteur_m: 0.5, x_m: 2.2, y_m: 0, profondeur: 1, confiance: 52, photo: 1, remarque: "Partiellement caché par la porte", bouteilles_visibles: 4 }],
   conseils: [] };
 const PP_COUL = ["#E72B78", "#0091D6", "#F1865A", "#76C65A", "#847B77", "#7a1a37"];
-const PP_MURS = ["N", "O", "E", "S"]; // photo 1 : le mur du fond, 2 : à gauche, 3 : à droite, 4 : côté porte
+const PP_MURS = ["N", "O", "E", "S"]; // à défaut d'info : photo 1 le fond, 2 à gauche, 3 à droite, 4 côté porte
+// Garde les nouvelles photos avec la cave (privées), sans bloquer l'analyse
+async function enregistrerPhotosCave(caveId, fichiers) {
+  const nouv = fichiers.filter((f) => !f._cave); if (!nouv.length) return;
+  if (window.CAVE_DEMO) { (S.photosDemo ??= {})[caveId] = [...(S.photosDemo[caveId] || []), ...nouv].slice(0, MAX_PH_CAVE); return; }
+  try { for (const [i, f] of nouv.entries()) { const b = await compresser(f, 2000); await sb.storage.from("etiquettes").upload(`${dossierCave(caveId)}/${Date.now()}-${i}.jpg`, b, { contentType: "image/jpeg" }); f._cave = true; } } catch (e) { console.warn("photos cave", e); }
+}
 function ppLib(r) {
   if (r.forme === "etagere") return `Étagère · bouteilles couchées${r.lignes > 1 ? ` sur ${r.lignes} couches` : ""}`;
   if (r.type === "caisse") return "Caisse"; if (r.type === "vrac" || r.forme === "vrac") return "Vrac";
@@ -2934,7 +2943,7 @@ function ppChamps(r) {
 // Photos déjà enregistrées avec la cave : servent directement à l'analyse
 async function photosDeLaCave(caveId) {
   if (window.CAVE_DEMO && !S.photosDemo?.[caveId]) return [];
-  if (S.photosDemo?.[caveId]) return S.photosDemo[caveId].map((b) => ({ blob: b, url: URL.createObjectURL(b) }));
+  if (S.photosDemo?.[caveId]) return S.photosDemo[caveId].map((b) => { b._cave = true; return { blob: b, url: URL.createObjectURL(b) }; });
   try { return (await listePhotosCave(caveId)).map((p) => ({ url: p.url, chemin: p.chemin })); } catch { return []; }
 }
 function asPhoto(caveId) {
@@ -2955,7 +2964,7 @@ function asPhoto(caveId) {
     $("#as-f").onchange = (e) => { liste = [...liste, ...[...e.target.files].map((f) => ({ blob: f, url: URL.createObjectURL(f) }))].slice(0, 4); e.target.value = ""; maj(); };
     $("#as-go").onclick = async () => {
       $("#as-go").disabled = true;
-      const blobs = await Promise.all(liste.map(async (p) => p.blob || (await fetch(p.url)).blob()));
+      const blobs = await Promise.all(liste.map(async (p) => { if (p.blob) return p.blob; const b = await (await fetch(p.url)).blob(); b._cave = true; return b; }));
       analyserPhotosCave(caveId, blobs, $("#as-ind").value.trim());
     };
     maj();
@@ -2973,7 +2982,7 @@ async function analyserPhotosCave(caveId, fichiers, indice) {
   try {
     await aideSession();
     if (enDemoLocale()) { AIDE.ppLocal++; await pause(4200); if (AIDE.ppLocal > 3) { clearInterval(tic); closeModal(); return modalSeuil({ code: "seuil", action: "plan-photo", raison: `${AIDE.ppLocal - 1} analyses de photos de cave en 24 h (seuil de démonstration : 3)` }); } res = JSON.parse(JSON.stringify(PP_DEMO)); }
-    else { const blobs = await Promise.all(fichiers.map((f) => compresser(f, 1600))); const images = await Promise.all(blobs.map(async (b) => ({ data: await b64(b), type: "image/jpeg" }))); res = await callFn("plan-photo", { images, indice, v: 2 }); }
+    else { const blobs = await Promise.all(fichiers.map((f) => compresser(f, 1568))); enregistrerPhotosCave(caveId, fichiers); const images = await Promise.all(blobs.map(async (b) => ({ data: await b64(b), type: "image/jpeg" }))); res = await callFn("plan-photo", { images, indice, v: 2 }); }
   } catch (err) { clearInterval(tic); if (err.info?.code === "seuil") return; z.innerHTML = `<h2>Analyse impossible</h2><p class="err">${esc(err.message)}</p><div class="dlg-foot"><button type="button" class="btn" id="as-ret1">Réessayer</button><button type="button" class="btn" id="as-ret2">Choisir un modèle</button></div>`; $("#as-ret1").onclick = () => asPhoto(caveId); $("#as-ret2").onclick = () => asModeles(caveId); return; }
   clearInterval(tic);
   if (!res.rangements?.length) { z.innerHTML = `<h2>Je ne vois aucun rangement</h2><p class="muted">Prends le mur de face, avec la lumière allumée, et un peu de recul.</p><div class="dlg-foot"><button type="button" class="btn" id="as-ret2">Choisir un modèle</button><button type="button" class="btn primary" id="as-ret1">Reprendre des photos</button></div>`; $("#as-ret1").onclick = () => asPhoto(caveId); $("#as-ret2").onclick = () => asModeles(caveId); return; }
@@ -2986,7 +2995,8 @@ function propositionPlan(caveId, res, urls) {
   const cap = (r) => capAs(r);
   const dessiner = () => {
     const act = L.filter((r) => r.on), tot = act.reduce((s, r) => s + cap(r), 0);
-    const boites = (p) => L.map((r, i) => (r.photo || 1) === p && r.boite && r.boite[2] > 0 ? `<button type="button" class="pp-b ${r.on ? "" : "off"} ${sel === i ? "sel" : ""}" data-b="${i}" style="--c:${r.c};left:${r.boite[0] / 10}%;top:${r.boite[1] / 10}%;width:${r.boite[2] / 10}%;height:${r.boite[3] / 10}%" aria-label="${esc(r.nom)}"><span>${i + 1}</span></button>` : "").join("");
+    const vues = (r) => (r.boites?.length ? r.boites : r.boite ? [{ photo: r.photo || 1, b: r.boite }] : []);
+    const boites = (p) => L.map((r, i) => vues(r).filter((v) => v.photo === p && v.b[2] > 0).map((v) => `<button type="button" class="pp-b ${r.on ? "" : "off"} ${sel === i ? "sel" : ""}" data-b="${i}" style="--c:${r.c};left:${v.b[0] / 10}%;top:${v.b[1] / 10}%;width:${v.b[2] / 10}%;height:${v.b[3] / 10}%" aria-label="${esc(r.nom)}"><span>${i + 1}</span></button>`).join("")).join("");
     z.innerHTML = `<button type="button" class="btn-link as-ret" id="as-ret">← Reprendre des photos</button>
       <h2>J'ai trouvé ${L.length} rangement${L.length > 1 ? "s" : ""}</h2><p class="muted" style="margin:0">${esc(res.resume || "")}${enDemoLocale() ? " <i>(analyse de démonstration)</i>" : ""}</p>
       <div class="pp-phs">${urls.map((u, p) => `<div class="pp-ph"><img src="${u}" alt="Photo ${p + 1}">${boites(p + 1)}</div>`).join("")}</div>
@@ -3025,7 +3035,7 @@ function propositionPlan(caveId, res, urls) {
     $("#pp-plus").onclick = () => { L.push({ nom: `Étagère ${L.length + 1}`, type: "etagere", forme: "etagere", lignes: 1, colonnes: 10, largeur_m: 0.9, hauteur_m: 0.35, quantite: 1, confiance: 100, photo: 1, remarque: "", on: true, c: PP_COUL[L.length % PP_COUL.length] }); ouvert = sel = L.length - 1; dessiner(); z.querySelector(".pp-c:last-of-type")?.scrollIntoView({ block: "center", behavior: "smooth" }); };
     $("#as-ok").onclick = () => {
       const rows = L.filter((r) => r.on).map((r) => ({ nom: r.nom, type: r.type, forme: r.forme, lignes: r.lignes, colonnes: r.colonnes, largeur_m: +r.largeur_m.toFixed(2), hauteur_m: +r.hauteur_m.toFixed(2),
-        _mur: PP_MURS[(r.photo || 1) - 1] || "N", _x: r.x_m >= 0 ? r.x_m : null, _y: r.y_m >= 0 ? r.y_m : null, _murL: (res.murs || []).find((m) => m.photo === (r.photo || 1))?.largeur_m }));
+        _mur: r.mur || PP_MURS[(r.photo || 1) - 1] || "N", _x: r.x_m >= 0 ? r.x_m : null, _y: r.y_m >= 0 ? r.y_m : null, _murL: (res.murs || []).find((m) => m.photo === (r.photo || 1))?.largeur_m }));
       creerRangements(caveId, rows, false, res.style);
     };
   };
@@ -3033,22 +3043,16 @@ function propositionPlan(caveId, res, urls) {
 }
 /* Démo : créer une cave comme dans l'appli (nom, type, photos), puis analyse directe des photos */
 function nouvelleCaveDemo() {
-  let photos = [];
-  modal(`<div class="as"><h2>Nouvelle cave</h2>
+  modal(`<div class="as"><div class="eyebrow">Étape 1 sur 3 · Ta cave</div><h2>Nouvelle cave</h2>
     <label class="f wide">Nom<input id="nd-n" value="Ma nouvelle cave"></label>
     <label class="f wide">Type de cave<select id="nd-t">${Object.entries(STYLES_CAVE).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>
-    <div class="f wide"><span>Photos de la cave <small class="muted">(facultatif)</small></span><div class="as-vign" id="nd-v"></div>
-      <label class="btn sm ph-add"><input type="file" id="nd-f" accept="image/*" multiple hidden>+ Ajouter des photos</label>
-      <small class="muted">Un mur par photo, de face. Cave s'en sert pour reconnaître tes étagères et tes casiers.</small></div>
-    <div class="dlg-foot"><button class="btn" value="x" formnovalidate>Annuler</button><button type="button" class="btn primary" id="nd-ok">Créer la cave</button></div></div>`, () => {
-    const maj = () => ($("#nd-v").innerHTML = photos.map((b, i) => `<figure><img src="${URL.createObjectURL(b)}" alt=""><figcaption>${i + 1}</figcaption></figure>`).join(""));
-    $("#nd-f").onchange = (e) => { photos = [...photos, ...e.target.files].slice(0, 4); e.target.value = ""; maj(); $("#nd-ok").textContent = photos.length ? "Créer et analyser" : "Créer la cave"; };
+    <div class="dlg-foot"><button class="btn" value="x" formnovalidate>Annuler</button><button type="button" class="btn primary" id="nd-ok">Suivant →</button></div></div>`, () => {
     $("#nd-ok").onclick = () => {
       const sty = $("#nd-t").value, id = crypto.randomUUID();
       S.d.caves.push({ id, nom: $("#nd-n").value.trim() || "Ma nouvelle cave", lieu: "", plan: { ...PLAN_TYPE[sty], style: sty }, created_at: new Date().toISOString() });
       S.ui.cave = id; S.ui.mode = "3d"; go("vins");
-      if (photos.length && sty !== "armoire") { (S.photosDemo ??= {})[id] = photos; setTimeout(() => analyserDirect(id, photos), 250); }
-      else setTimeout(() => assistantCave(id), 250);
+      S.apresConstr = () => apresCreation(id, "manuel", true);
+      setTimeout(() => (sty === "armoire" ? asModeles(id) : assistantCave(id, true)), 250);
     };
   });
 }
