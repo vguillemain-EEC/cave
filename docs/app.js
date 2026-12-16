@@ -1598,7 +1598,7 @@ const champInput = (k, t, val, pre = "e") => {
   if (t === "annee") return `<select id="${pre}_${k}"><option value="">Sans année</option>${Array.from({ length: NOW - 1899 }, (_, i) => NOW - i).map((y) => `<option ${+val === y ? "selected" : ""}>${y}</option>`).join("")}</select>`;
   if (t === "garde") return `<select id="${pre}_${k}"><option value="">—</option>${Array.from({ length: 111 }, (_, i) => 1950 + i).map((y) => `<option ${+val === y ? "selected" : ""}>${y}</option>`).join("")}</select>`;
   if (t === "degre") { const opts = Array.from({ length: 33 }, (_, i) => 5 + i * 0.5); const v0 = val == null || val === "" ? null : +val; return `<select id="${pre}_${k}"><option value="">—</option>${(v0 != null && !opts.includes(v0) ? [v0, ...opts] : opts).map((d) => `<option value="${d}" ${v0 === d ? "selected" : ""}>${String(d).replace(".", ",")} %</option>`).join("")}</select>`; }
-  if (t === "liste") return `<input id="${pre}_${k}" list="dl_${k}" autocomplete="off" value="${esc(val ?? "")}"><datalist id="dl_${k}">${listeValeurs(k).map((o) => `<option value="${esc(o)}">`).join("")}</datalist>`;
+  if (t === "liste") return `<input id="${pre}_${k}" list="dl_${k}" autocomplete="off" value="${esc(val ?? "")}"${k === "classement" ? ' placeholder="ex. Grand Cru, 1er Cru, Cru Bourgeois (souvent vide)"' : ""}><datalist id="dl_${k}">${listeValeurs(k).map((o) => `<option value="${esc(o)}">`).join("")}</datalist>`;
   return `<input id="${pre}_${k}" type="${t}" ${t === "number" ? 'step="any"' : ""} value="${esc(val ?? "")}">`;
 };
 const lireChamps = (pre = "e") => Object.fromEntries(CHAMPS.map(([k, , t]) => { const el = $(`#${pre}_${k}`); const x = el?.value?.trim(); return [k, !x ? null : ["number", "annee", "garde", "degre"].includes(t) ? +x.replace(",", ".") : k === "conditionnement" ? x.replace(/\s*\(.*\)$/, "") : x]; }));
@@ -1636,32 +1636,44 @@ function compresser(file, max = 1600) {
 }
 const b64 = (blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.readAsDataURL(blob); });
 /** Appareil photo en direct dans l'écran Scan (caméra arrière). Repli : appareil photo du téléphone. */
-const CAM = { flux: null };
-function camArreter() { CAM.flux?.getTracks().forEach((t) => t.stop()); CAM.flux = null; }
+const CAM = { flux: null, minuteur: null };
+function camArreter() { clearTimeout(CAM.minuteur); CAM.flux?.getTracks().forEach((t) => t.stop()); CAM.flux = null; }
+// Garde l'appareil photo ouvert un moment après le scan : on enchaîne les vins sans que le téléphone redemande l'accès
+function camArreterPlusTard(ms = 120000) { clearTimeout(CAM.minuteur); if (CAM.flux) CAM.minuteur = setTimeout(camArreter, ms); }
+// Astuce pour autoriser l'appareil photo une fois pour toutes (Safari demande sinon à chaque fois)
+async function astuceCamera() {
+  try { const p = await navigator.permissions?.query({ name: "camera" }); if (p?.state !== "prompt") return; } catch { return; }
+  const z = $("#camastuce"); if (!z) return;
+  const ios = /iPhone|iPad/.test(navigator.userAgent), app = matchMedia("(display-mode: standalone)").matches;
+  z.hidden = false;
+  z.innerHTML = ios ? (app ? "Astuce : l'iPhone redemande l'accès à chaque ouverture de l'app installée. Dans Safari, il peut le retenir : touche « aA », puis « Réglages du site web », puis Appareil photo : « Autoriser »." : "Pour ne plus avoir la question : touche « aA » dans la barre d'adresse, puis « Réglages du site web », puis Appareil photo : « Autoriser ».") : "Pour ne plus avoir la question : touche le cadenas à côté de l'adresse, puis autorise l'appareil photo pour ce site.";
+}
 async function camDemarrer() {
   const v = $("#camv"), txt = $("#camtxt"); if (!v) return;
   const echec = (m) => { if (txt) txt.innerHTML = `<div style="font-family:var(--display);font-size:18px;font-weight:600">${m}</div><div style="opacity:.8;font-size:13px">Utilise le bouton « Appareil photo » ci-dessous.</div>`; $("#camfb")?.removeAttribute("hidden"); const s = $("#shoot"); if (s) s.hidden = true; };
   if (!navigator.mediaDevices?.getUserMedia) return echec("Appareil photo non disponible ici");
   try {
+    clearTimeout(CAM.minuteur); astuceCamera();
     if (!CAM.flux || !CAM.flux.active) CAM.flux = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
     if (!document.body.contains(v)) return;
     v.srcObject = CAM.flux; await v.play().catch(() => {}); if (txt) txt.remove();
   } catch (e) { echec(e?.name === "NotAllowedError" ? "Accès à l'appareil photo refusé" : "Appareil photo non disponible ici"); }
 }
-window.addEventListener("hashchange", () => { if (!location.hash.startsWith("#scan")) camArreter(); });
+window.addEventListener("hashchange", () => { if (!location.hash.startsWith("#scan")) camArreterPlusTard(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) camArreter(); else if ($("#camv")) camDemarrer(); });
 function vScan() {
-  if (SCAN.res || SCAN.mode !== "etiquette") camArreter();
+  if (SCAN.res || SCAN.mode !== "etiquette") camArreterPlusTard();
   $("#view").innerHTML = `<div class="head"><div><div class="eyebrow">Ajouter une bouteille</div><h1>Scan</h1></div><div class="seg" id="smode">${[["etiquette", "Étiquette"], ["codebarre", "Code-barres"], ["recherche", "Recherche"], ["saisie", "Saisie"]].map(([k, l]) => `<button data-m="${k}" aria-pressed="${SCAN.mode === k}">${l}</button>`).join("")}</div></div><div id="scz"></div>`;
   $("#smode").onclick = (e) => { const b = e.target.closest("button"); if (b) { SCAN = { mode: b.dataset.m, fichiers: [], res: null, base: {} }; vScan(); } };
   const z = $("#scz");
   if (SCAN.res || SCAN.mode === "saisie") return formulaireAjout(z);
   if (SCAN.mode === "etiquette") {
-    z.innerHTML = `<div class="grid"><section class="card c5"><div class="viewfinder" style="max-height:420px"><video id="camv" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover;display:block"></video><div class="vf-txt" id="camtxt"><div style="font-family:var(--display);font-size:20px;font-weight:600">Ouverture de l'appareil photo…</div><div style="opacity:.8;font-size:13px">Face, puis contre-étiquette si possible</div></div><span class="corner" style="top:16px;left:16px;border-right:0;border-bottom:0;border-radius:10px 0 0 0"></span><span class="corner" style="top:16px;right:16px;border-left:0;border-bottom:0;border-radius:0 10px 0 0"></span><span class="corner" style="bottom:16px;left:16px;border-right:0;border-top:0;border-radius:0 0 0 10px"></span><span class="corner" style="bottom:16px;right:16px;border-left:0;border-top:0;border-radius:0 0 10px 0"></span>${SCAN.fichiers.length ? "" : '<span class="scanline"></span>'}</div>
-      <div class="preview">${SCAN.fichiers.map((f) => `<img src="${URL.createObjectURL(f)}" alt="">`).join("")}</div>
-      <div class="row" style="justify-content:center"><button class="btn primary" id="shoot" type="button" ${SCAN.fichiers.length >= 4 ? "disabled" : ""}>${SCAN.fichiers.length >= 4 ? "4 photos maximum" : SCAN.fichiers.length ? "Photo suivante" : "Prendre la photo"}</button><label class="btn" style="cursor:pointer" id="camfb" hidden>Appareil photo<input type="file" accept="image/*" capture="environment" id="cam" hidden></label><label class="btn" style="cursor:pointer">Galerie<input type="file" accept="image/*" multiple id="gal" hidden></label></div></section>
-      <section class="card c7"><h2>Lecture automatique</h2><p class="muted" style="margin:0">Ajoute jusqu'à 4 photos (étiquette, contre-étiquette, capsule). Les informations lues sont comparées avec les sources en ligne, et toutes les photos sont conservées.</p>
-      <div class="row"><button class="btn primary" id="go" ${SCAN.fichiers.length ? "" : "disabled"}>Analyser ${SCAN.fichiers.length ? `${SCAN.fichiers.length} photo${SCAN.fichiers.length > 1 ? "s" : ""}` : ""}</button>${SCAN.fichiers.length ? `<button class="btn" id="raz">Recommencer</button>` : ""}</div><div id="etat"></div></section></div>`;
+    z.innerHTML = `<div class="grid"><section class="card c5"><div class="viewfinder" style="max-height:420px"><video id="camv" playsinline muted autoplay style="width:100%;height:100%;object-fit:cover;display:block"></video><div class="vf-txt" id="camtxt"><div style="font-family:var(--display);font-size:20px;font-weight:600">Ouverture de l'appareil photo…</div><div style="opacity:.8;font-size:13px">${["D'abord le recto (l'étiquette)", "Retourne la bouteille : le verso", "Une autre photo ? (capsule, col…)", "Une dernière photo ?"][Math.min(3, SCAN.fichiers.length)]}</div></div><span class="corner" style="top:16px;left:16px;border-right:0;border-bottom:0;border-radius:10px 0 0 0"></span><span class="corner" style="top:16px;right:16px;border-left:0;border-bottom:0;border-radius:0 10px 0 0"></span><span class="corner" style="bottom:16px;left:16px;border-right:0;border-top:0;border-radius:0 0 0 10px"></span><span class="corner" style="bottom:16px;right:16px;border-left:0;border-top:0;border-radius:0 0 10px 0"></span>${SCAN.fichiers.length ? "" : '<span class="scanline"></span>'}</div>
+      <p class="sc-astuce" id="camastuce" hidden></p>
+      <div class="preview sc-prev">${SCAN.fichiers.map((f, i) => `<figure><img src="${URL.createObjectURL(f)}" alt=""><figcaption>${["Recto", "Verso", "Photo 3", "Photo 4"][i]}</figcaption><button type="button" data-sx="${i}" aria-label="Retirer">×</button></figure>`).join("")}</div>
+      <div class="row sc-act" style="justify-content:center"><button class="btn ${SCAN.fichiers.length ? "" : "primary"}" id="shoot" type="button" ${SCAN.fichiers.length >= 4 ? "disabled" : ""}>${SCAN.fichiers.length >= 4 ? "4 photos maximum" : ["Photographier le recto", "+ Ajouter le verso", "+ Autre photo", "+ Autre photo"][SCAN.fichiers.length]}</button>${SCAN.fichiers.length ? `<button class="btn primary" id="go2" type="button">Analyser ce vin →</button>` : ""}<label class="btn" style="cursor:pointer" id="camfb" hidden>Appareil photo<input type="file" accept="image/*" capture="environment" id="cam" hidden></label><label class="btn" style="cursor:pointer">Galerie<input type="file" accept="image/*" multiple id="gal" hidden></label></div></section>
+      <section class="card c7"><h2>Lecture automatique</h2><p class="muted" style="margin:0">Prends le recto, puis le verso si des infos y sont (millésime, cépages, degré…). Jusqu'à 4 photos par vin. Les informations lues sont comparées avec les sources en ligne, et toutes les photos sont conservées.</p>
+      <div class="row"><button class="btn primary" id="go" ${SCAN.fichiers.length ? "" : "disabled"}>Analyser ce vin${SCAN.fichiers.length ? ` (${SCAN.fichiers.length} photo${SCAN.fichiers.length > 1 ? "s" : ""})` : ""}</button>${SCAN.fichiers.length ? `<button class="btn" id="raz">Recommencer</button>` : ""}</div><div id="etat"></div></section></div>`;
     const add = (e) => { SCAN.fichiers = [...SCAN.fichiers, ...e.target.files].slice(0, 4); vScan(); };
     $("#cam").onchange = add; $("#gal").onchange = add;
     if ($("#raz")) $("#raz").onclick = () => { SCAN.fichiers = []; vScan(); };
@@ -1673,7 +1685,8 @@ function vScan() {
       v.classList.add("flash"); setTimeout(() => v.classList.remove("flash"), 180);
       SCAN.fichiers = [...SCAN.fichiers, new File([b], `etiquette-${SCAN.fichiers.length + 1}.jpg`, { type: "image/jpeg" })].slice(0, 4); vScan();
     };
-    $("#go").onclick = analyser;
+    $("#go").onclick = analyser; if ($("#go2")) $("#go2").onclick = analyser;
+    document.querySelectorAll("[data-sx]").forEach((b) => (b.onclick = () => { SCAN.fichiers.splice(+b.dataset.sx, 1); vScan(); }));
   } else if (SCAN.mode === "codebarre") {
     z.innerHTML = `<section class="card"><h2>Code-barres</h2><p class="muted" style="margin:0">Photographie le code-barres ou tape-le. Les vins sont peu référencés par code-barres : le scan d'étiquette reste plus fiable.</p>
       <div class="row"><input id="ean" inputmode="numeric" placeholder="3 760 …" style="max-width:260px"><label class="btn" style="cursor:pointer">Photo du code<input type="file" accept="image/*" capture="environment" id="eanp" hidden></label><button class="btn primary" id="eango">Chercher</button></div><div id="etat"></div></section>`;
@@ -1823,8 +1836,10 @@ async function enregistrerScan() {
     toast(`${n} bouteille${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}${estime}.`);
     await charger();
     if (vinSuivant()) return;
+    const etiq = SCAN.mode === "etiquette";
     SCAN = { mode: "etiquette", fichiers: [], res: null };
     go("vin-" + vin.id);
+    if (etiq) modal(`<h2>Bouteille ajoutée ✓</h2><p class="muted" style="margin:0">${esc(nomVin(vin))}</p><div class="dlg-foot"><button class="btn" value="x" formnovalidate>Voir la fiche</button><button type="button" class="btn primary" id="vsuiv">Scanner le vin suivant</button></div>`, () => ($("#vsuiv").onclick = () => { closeModal(); SCAN = { mode: "etiquette", fichiers: [], res: null, base: {} }; go("scan"); }));
   } catch (e) { btn.disabled = false; btn.textContent = "Ajouter à la cave"; toast("Enregistrement impossible : " + e.message); }
 }
 
