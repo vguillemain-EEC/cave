@@ -1564,8 +1564,11 @@ function deplacer(b) {
       let emp = $("#dt").value.trim() || null;
       if (rid && l && c) {
         const pris = new Set(S.d.bouteilles.filter((x) => x.id !== b.id && x.statut === "en_cave" && x.rangement_id === rid && x.ligne === l && x.colonne === c).map((x) => (x.emplacement === ARR ? 2 : 1)));
-        const d = [1, 2].slice(0, profRg(S.d.rangements.find((x) => x.id === rid))).find((k) => !pris.has(k));
-        if (!d) return toast("Cette place est déjà occupée.");
+        // Place touchée sur le dessin : devant ou derrière, comme choisi (une place « derrière » est notée k + ARRK)
+        const k = EMP_SEL.d?.[0], pr = profRg(S.d.rangements.find((x) => x.id === rid));
+        const voulu = k == null ? null : k >= ARRK ? 2 : 1;
+        const d = voulu && voulu <= pr ? (pris.has(voulu) ? null : voulu) : [1, 2].slice(0, pr).find((x) => !pris.has(x));
+        if (!d) return toast(voulu === 2 ? "La place derrière est déjà prise." : voulu === 1 ? "La place devant est déjà prise." : "Cette place est déjà occupée.");
         emp = d === 2 ? ARR : null;
       }
       const avant = emplacementTxt(b);
