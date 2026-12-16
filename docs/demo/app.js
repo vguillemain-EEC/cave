@@ -127,6 +127,8 @@ function visuel(v) {
 const pic = (v) => (v.photo_principale && S.urls[v.photo_principale]) || visuel(v) || PIC[v.couleur] || PIC.autre;
 const labL = (r, l) => (r.libelle_lignes === "ABC" ? String.fromCharCode(64 + l) : `${r.libelle_lignes}${l}`);
 const labC = (r, c) => `${r.libelle_colonnes ?? ""}${c}`;
+// Texte en français ? (les bases de vins en ligne répondent souvent en anglais)
+const enFrancais = (t) => { if (!t) return false; const x = ` ${String(t).toLowerCase()} `; const en = (x.match(/ (the|and|with|is|of|this|wine|from|notes|aromas|flavors|its) /g) || []).length, fr = (x.match(/ (le|la|les|des|du|et|avec|est|vin|un|une|aux|arômes|notes de) /g) || []).length; return fr >= en; };
 const nomVin = (v) => `${v.domaine}${v.cuvee ? " · " + v.cuvee : ""} ${v.millesime ?? "NM"}`;
 function phase(v) {
   if (!v.apogee_debut) return null;
@@ -808,7 +810,7 @@ async function v3D(z, cave) {
     <div class="note">Choisis un mur, touche un casier pour t'en approcher, puis une bouteille : elle sort du casier avec sa fiche. Glisse pour regarder autour. Pour zoomer : pince, molette, ou boutons + et −. Le bouton ⤢ montre toute la cave.${cave.plan ? "" : " Place tes casiers dans l'onglet « Murs »."}</div></section>`;
   if (!rgs.length) { $("#s3d").innerHTML = `<div class="s3d-load">Ajoute des rangements pour voir ta cave en 3D.</div>`; return; }
   let mod;
-  try { mod = await import("./cave3d.js?v=33"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
+  try { mod = await import("./cave3d.js?v=34"); } catch (e) { $("#s3d").innerHTML = `<div class="s3d-load">3D indisponible sur cet appareil.</div>`; return; }
   if (S.ui.mode !== "3d" || !$("#s3d")) return;
   $("#s3d").innerHTML = "";
   const chip = (rid) => { const c = $("#s3dcas"); if (c) c.value = rid || ""; };
@@ -1448,20 +1450,23 @@ function choixEmplacement(prefix, avecAuto = false, qSel = "") {
   const caves = S.d.caves.filter((c) => S.d.rangements.some((r) => r.cave_id === c.id)), opt = (r) => `<option value="${r.id}">${esc(r.nom)}</option>`;
   const opts = caves.length > 1 ? caves.map((c) => `<optgroup label="${esc(c.nom)}">${S.d.rangements.filter((r) => r.cave_id === c.id).map(opt).join("")}</optgroup>`).join("") : S.d.rangements.map(opt).join("");
   return `<label class="f">Rangement<select id="${prefix}r" class="emp-r" data-p="${prefix}" data-auto="${avecAuto ? 1 : ""}" data-q="${qSel}"><option value="">Non rangée</option>${opts}</select></label>
-    <label class="f">Rangée<select id="${prefix}l" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
-    <label class="f">Colonne<select id="${prefix}c" disabled><option value="">${avecAuto ? "Auto" : "—"}</option></select></label>
+    <label class="f">Rangée<select id="${prefix}l" disabled><option value="">${avecAuto ? "Automatique" : "—"}</option></select></label>
+    <label class="f">Colonne<select id="${prefix}c" disabled><option value="">${avecAuto ? "Automatique" : "—"}</option></select></label>
     <div class="f wide emp-plan" id="${prefix}plan" hidden></div>`;
 }
 document.addEventListener("change", (e) => {
   const sel = e.target.closest?.(".emp-r"); if (!sel) return;
-  const p = sel.dataset.p, r = S.d.rangements.find((x) => x.id === sel.value), vide = `<option value="">${sel.dataset.auto ? "Auto" : "—"}</option>`;
+  const p = sel.dataset.p, r = S.d.rangements.find((x) => x.id === sel.value), vide = `<option value="">${sel.dataset.auto ? "Automatique (1re place libre)" : "—"}</option>`;
   const L = $(`#${p}l`), C = $(`#${p}c`);
   delete EMP_SEL[p];
+  // Étagère : pas de rangée ni de colonne à choisir, on touche la place sur le dessin
+  const etg = r && formeRg(r) === "etagere", lb = (el) => el?.closest("label");
+  [L, C].forEach((el) => { const x = lb(el); if (x) x.style.display = etg ? "none" : ""; });
   if (!r || ["caisse", "vrac"].includes(r.type)) { L.innerHTML = C.innerHTML = vide; L.disabled = C.disabled = true; const P = $(`#${p}plan`); if (P) { P.hidden = true; P.innerHTML = ""; } return; }
   const occ = new Set(S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id).map(cleB)), pr = profRg(r);
   const pleine = (l, c) => [1, 2].slice(0, pr).every((d) => occ.has(`${l}|${c}|${d}`));
-  const majC = () => { const l = +L.value; C.innerHTML = vide + Array.from({ length: r.colonnes }, (_, i) => i + 1).map((c) => `<option value="${c}">${esc(labC(r, c) || c)}${l && pleine(l, c) ? " (occupée)" : l && pr > 1 && occ.has(`${l}|${c}|1`) ? " (place arrière libre)" : ""}</option>`).join(""); };
-  L.innerHTML = vide + Array.from({ length: r.lignes }, (_, i) => i + 1).map((l) => { const libres = Array.from({ length: r.colonnes }, (_, i) => i + 1).reduce((n, c) => n + [1, 2].slice(0, pr).filter((d) => !occ.has(`${l}|${c}|${d}`)).length, 0); return `<option value="${l}">${esc(labL(r, l))} · ${libres} libre${libres > 1 ? "s" : ""}</option>`; }).join("");
+  const majC = () => { const l = +L.value; C.innerHTML = vide + Array.from({ length: r.colonnes }, (_, i) => i + 1).map((c) => `<option value="${c}">Colonne ${esc(labC(r, c) || c)}${l && pleine(l, c) ? " (occupée)" : l && pr > 1 && occ.has(`${l}|${c}|1`) ? " (place arrière libre)" : ""}</option>`).join(""); };
+  L.innerHTML = vide + Array.from({ length: r.lignes }, (_, i) => i + 1).map((l) => { const libres = Array.from({ length: r.colonnes }, (_, i) => i + 1).reduce((n, c) => n + [1, 2].slice(0, pr).filter((d) => !occ.has(`${l}|${c}|${d}`)).length, 0); return `<option value="${l}">Rangée ${esc(labL(r, l))}${l === 1 ? " (en haut)" : l === r.lignes ? " (en bas)" : ""} · ${libres} libre${libres > 1 ? "s" : ""}</option>`; }).join("");
   L.disabled = C.disabled = false; majC();
   // Le vrai casier s'affiche : on touche la place voulue, la rangée et la colonne se remplissent.
   const P = $(`#${p}plan`), NC = r.colonnes || 6, kSel = () => (+L.value && +C.value ? (+L.value - 1) * NC + (+C.value - 1) : -1);
@@ -1477,7 +1482,7 @@ document.addEventListener("change", (e) => {
   const dessiner = () => {
     if (!P) return; const K = casierRg(r);
     P.hidden = false;
-    if (!Q) { const k = kSel(); P.innerHTML = `<div class="emp-plan-t">${k >= 0 ? `Place choisie : <b>${esc(K.nomK(k))}</b>` : "Touche une place libre dans le casier"}</div><div class="rgk-wrap">${dessinRg(K, k)}</div>`; return; }
+    if (!Q) { const k = EMP_SEL[p]?.[0] ?? kSel(); P.innerHTML = `<div class="emp-plan-t">${k >= 0 ? `Place choisie : <b>${esc(K.nomK(k))}</b>` : "Touche une place libre dans le dessin"}</div><div class="rgk-wrap">${dessinRg(K, k)}</div>`; return; }
     const choix = EMP_SEL[p] || [], n = nb(), manque = n - choix.length;
     P.innerHTML = `<div class="emp-plan-t">${choix.length ? `${choix.length > 1 ? `${choix.length} places choisies` : "Place choisie"} : <b>${choix.map((k) => esc(K.nomK(k))).join(", ")}</b>` : "Aucune place choisie"}${manque > 0 ? ` · <span style="color:var(--rose,#E72B78)">${manque} à placer : touche une place libre</span>` : ""}<br><small>Touche un rond rouge pour l'enlever, puis une place libre pour la mettre ailleurs.</small></div><div class="rgk-wrap">${dessinRg(K, null)}</div>`;
     const svg = P.querySelector("svg"); if (!svg) return;
@@ -1487,12 +1492,12 @@ document.addEventListener("change", (e) => {
       t.setAttribute("x", c.getAttribute("cx")); t.setAttribute("y", c.getAttribute("cy")); t.setAttribute("class", "rgk-sel-n"); t.style.fontSize = (+c.getAttribute("r") * 0.95).toFixed(2) + "px"; t.textContent = String(i + 1); c.after(t);
     });
   };
-  L.onchange = () => { majC(); if (Q) { EMP_SEL[p] = []; completer(kSel() >= 0 ? kSel() : 0); } dessiner(); };
-  C.onchange = () => { if (Q && kSel() >= 0) { EMP_SEL[p] = []; completer(kSel()); } dessiner(); };
+  L.onchange = () => { majC(); if (Q) { EMP_SEL[p] = []; completer(kSel() >= 0 ? kSel() : 0); } else delete EMP_SEL[p]; dessiner(); };
+  C.onchange = () => { if (Q && kSel() >= 0) { EMP_SEL[p] = []; completer(kSel()); } else if (!Q) delete EMP_SEL[p]; dessiner(); };
   if (Q) Q.oninput = () => { completer(); dessiner(); };
   if (P) P.onclick = (ev) => {
     const t = ev.target.closest("[data-k]"); if (!t) return; const k = +t.dataset.k;
-    if (!Q) { L.value = String(Math.floor(k / NC) + 1); majC(); C.value = String((k % NC) + 1); dessiner(); return; }
+    if (!Q) { const k0 = k % ARRK; L.value = String(Math.floor(k0 / NC) + 1); majC(); C.value = String((k0 % NC) + 1); EMP_SEL[p] = [k]; dessiner(); return; }
     const choix = EMP_SEL[p] || (EMP_SEL[p] = []), i = choix.indexOf(k);
     if (i >= 0) choix.splice(i, 1); else if (choix.length < nb()) choix.push(k); else choix[choix.length - 1] = k;
     dessiner();
@@ -1804,7 +1809,7 @@ function formulaireAjout(z) {
       <h2>Garde</h2><div class="form">${garde.map(([k, l]) => `<label class="f">${l}${champInput(k, "garde", es[k], "n")}</label>`).join("")}</div>
       ${es.apogee_debut ? `<div class="src">Source : <span class="s">${esc(r.sources?.estimation || "Estimation Claude")}</span></div>` : ""}
       <label class="f">Cépages<input id="n_cep" value="${esc(cep.map((g) => g.nom + (g.pct ? " " + g.pct : "")).join(", "))}"></label>
-      <label class="f">Accords (un par ligne)<textarea id="n_acc">${esc([...(r.wineapi?.pairings || []).map((p) => p.food), ...(es.accords || []).map((a) => a.plat)].join("\n"))}</textarea></label>
+      <label class="f">Accords (un par ligne)<textarea id="n_acc">${esc((es.accords || []).map((a) => a.plat).join("\n"))}</textarea></label>
       ${scores.length ? `<div><div class="eyebrow">Scores critiques trouvés</div>${scores.map((s) => `<div class="row" style="justify-content:space-between"><span>${esc(s.reviewer || "Critique")}</span><span class="num">${esc(s.scoreText || s.score)}</span></div>`).join("")}</div>` : ""}
       ${prix.length ? `<div><div class="eyebrow">Prix trouvés</div>${prix.slice(0, 5).map((p) => `<div class="row" style="justify-content:space-between"><span>${esc(p.merchantName || "Marchand")}</span><span class="num">${p.price} ${esc(p.currency)}</span></div>`).join("")}</div>` : ""}
     </section>
@@ -1827,7 +1832,7 @@ async function enregistrerScan() {
     row.cepages = $("#n_cep").value.split(",").map((s) => s.trim()).filter(Boolean).map((s) => { const m = s.match(/^(.*?)\s*(\d+(?:[.,]\d+)?)\s*%?$/); return m ? { nom: m[1], pct: +m[2].replace(",", ".") } : { nom: s, pct: null }; });
     const accW = new Set((w?.pairings || []).map((p) => p.food));
     row.accords = $("#n_acc").value.split("\n").map((s) => s.trim()).filter(Boolean).map((p) => ({ plat: p, note: (es.accords || []).find((a) => a.plat === p)?.note || null, source: accW.has(p) ? "wineapi.io" : (es.accords || []).some((a) => a.plat === p) ? "Estimation Claude" : "Saisie manuelle" }));
-    row.service = es.service || null; row.description = w?.description || es.description || null;
+    row.service = es.service || null; row.description = es.description || (enFrancais(w?.description) ? w.description : null) || null; // jamais de texte en anglais : sinon Cave rédige la fiche en français plus tard
     row.wineapi_id = w?.id || null; row.lwin = w?.lwinCode || null;
     row.avis = (w?.scores || []).map((s) => ({ type: "critique", auteur: s.reviewer, score: s.scoreText || s.score, date: s.reviewDate, source: "wineapi.io" }));
     if (w?.averageRating) row.avis.push({ type: "particulier", auteur: `Moyenne de ${w.ratingsCount ?? "?"} avis`, score: `${w.averageRating}/5`, source: "wineapi.io (agrégat d'avis)" });
@@ -1908,15 +1913,18 @@ const formeRg = (r) => r.forme || (r.type === "losange" ? "losange" : ["vrac", "
 const sansPlace = (r) => ["caisse", "vrac"].includes(r.type);
 const rgsTries = () => S.d.rangements.slice().sort((a, b) => (a.cave_id === S.ui.cave ? -1 : 0) - (b.cave_id === S.ui.cave ? -1 : 0) || a.ordre - b.ordre);
 /** Places d'un casier et leur occupation. Une place k est enregistrée en ligne/colonne comme le fait placer(). */
+const ARRK = 10000;
 function casierRg(r) {
   const forme = formeRg(r), w = +r.largeur_m || 0.5, h = +r.hauteur_m || 0.5, C = r.colonnes || 6, pr = profRg(r), vrac = sansPlace(r), grille = forme === "grille";
   const g = vrac ? geometrie(forme, w, h) : geometrie(forme, w, h, r.lignes, r.colonnes);
   const bs = S.d.bouteilles.filter((b) => b.statut === "en_cave" && b.rangement_id === r.id);
   const av = new Map(), ar = new Map();
   for (const p of placer(r, g.slots, bs)) { const m = p.arriere ? ar : av; if (!m.has(p.k)) m.set(p.k, p.b); }
-  const libre = (k) => !vrac && k >= 0 && k < g.slots.length && (!av.has(k) || (pr > 1 && !ar.has(k)));
-  const reserver = (k) => { if (!libre(k)) return null; const arr = av.has(k), p = { rangement_id: r.id, ligne: Math.floor(k / C) + 1, colonne: (k % C) + 1, emplacement: arr ? ARR : null }; (arr ? ar : av).set(k, p); return p; };
-  const nomK = (k) => { const sl = g.slots[k]; return grille && sl?.l ? `${labL(r, sl.l)}${r.libelle_lignes === "ABC" ? "" : " "}${labC(r, sl.c)}` : `n° ${k + 1}`; };
+  // Une place « derrière » choisie exprès est notée k + ARRK (étagère sur 2 de profondeur, vue de dessus)
+  const libre = (k) => { if (vrac) return false; if (k >= ARRK) { const k0 = k - ARRK; return pr > 1 && k0 < g.slots.length && !ar.has(k0); } return k >= 0 && k < g.slots.length && (!av.has(k) || (pr > 1 && !ar.has(k))); };
+  const reserver = (k) => { if (!libre(k)) return null; const force = k >= ARRK, k0 = force ? k - ARRK : k, arr = force || av.has(k0), p = { rangement_id: r.id, ligne: Math.floor(k0 / C) + 1, colonne: (k0 % C) + 1, emplacement: arr ? ARR : null }; (arr ? ar : av).set(k0, p); return p; };
+  const etg = forme === "etagere";
+  const nomK = (k) => { const der = k >= ARRK, k0 = der ? k - ARRK : k, sl = g.slots[k0]; const base = etg && sl?.c ? `place ${sl.c}${r.lignes > 1 ? `, couche ${sl.l}` : ""}` : grille && sl?.l ? `${labL(r, sl.l)}${r.libelle_lignes === "ABC" ? "" : " "}${labC(r, sl.c)}` : `n° ${k0 + 1}`; return pr > 1 && etg ? `${base} · ${der ? "derrière" : "devant"}` : base; };
   const suivant = (k0 = 0) => { const n = g.slots.length; for (let i = 0; i < n; i++) { const k = (Math.max(0, k0) + i) % n; if (libre(k)) return k; } return null; };
   // Rond jaune : la place libre juste à côté de la dernière (à droite d'abord, puis la plus proche), jamais une place au hasard.
   const proche = (k0 = 0, sauf = []) => {
@@ -1943,6 +1951,7 @@ function dessinRg(K, cur) {
     const c = svgCasier(r);
     return `<svg viewBox="0 0 ${c.VW} ${c.VH}" class="rgk-svg" role="img" aria-label="${esc(nomRg(r))}">${c.svg}<rect x="0" y="0" width="${c.VW}" height="${c.VH}" class="rgk-zone" data-zone="1"><title>Déposer dans ${esc(nomRg(r))}</title></rect><text x="${c.VW / 2}" y="${c.VH - 1.5}" text-anchor="middle" class="rgk-txt">${K.nb} bouteille${K.nb > 1 ? "s" : ""}</text></svg>`;
   }
+  if (K.forme === "etagere" && K.pr > 1 && (r.lignes || 1) === 1) return dessusEtagere(K, cur);
   const u = `k${++SVGU}`, W = w * 100, H = h * 100, m = grille ? 9 : 5, VW = W + 2 * m, VH = H + 2 * m, E = 1.8;
   const ox = m + W / 2, oy = m + H / 2, X = (x) => ox + x * 100, Y = (y) => oy - y * 100;
   const R = grille ? Math.min((g.iw * 100) / (r.colonnes || 1), (g.ih * 100) / (r.lignes || 1)) * 0.42 : (g.slots[0]?.r ?? 0.039) * 100 * 0.95;
@@ -1963,6 +1972,25 @@ function dessinRg(K, cur) {
   if (vrac) s += `<rect x="${m}" y="${m}" width="${W}" height="${H}" class="rgk-zone" data-zone="1"><title>Déposer dans ${esc(nomRg(r))}</title></rect>`;
   else g.slots.forEach((sl, k) => { const ar = K.av.has(k); if (K.libre(k)) s += `<circle cx="${(X(sl.x) + (ar ? R * 0.62 : 0)).toFixed(2)}" cy="${(Y(sl.y) - (ar ? R * 0.62 : 0)).toFixed(2)}" r="${(R * (ar ? 0.5 : 1.04)).toFixed(2)}" class="rgk-k${k === cur ? " cur" : ""}${K.av.has(k) ? " arr" : ""}" data-k="${k}"><title>${esc(K.nomK(k))}${K.av.has(k) ? " · arrière" : ""} · libre</title></circle>`; });
   return `<svg viewBox="0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}" class="rgk-svg" role="img" aria-label="${esc(nomRg(r))}">${s}</svg>`;
+}
+/** Étagère sur 2 de profondeur, vue de dessus : la rangée du fond (contre le mur) et celle de devant. */
+function dessusEtagere(K, cur) {
+  const { r, g, w } = K, vinDe = (b) => S.d.vins.find((x) => x.id === b.vin_id);
+  const W = w * 100, mg = 16, mh = 7, L = 30, VW = W + mg + 4, VH = mh + 2 * L + 14, X = (x) => mg + W / 2 + x * 100;
+  const R = Math.min(3.9, (g.slots[0]?.r ?? 0.039) * 100), y0 = mh + 3, y1 = y0 + L + 4;
+  let s = `<rect width="${VW}" height="${VH}" rx="3" fill="#2a2420"/><rect x="${mg}" y="0" width="${W}" height="${mh}" fill="#6b5a4c"/><text x="${mg + W / 2}" y="${mh - 2}" text-anchor="middle" class="rgk-lab" style="font-size:3.4px;fill:#f3e9df">MUR</text>`
+    + `<rect x="${mg}" y="${mh}" width="${W}" height="${2 * L + 10}" fill="#b9b0a3" opacity=".9"/>`
+    + `<text x="${mg - 2}" y="${y0 + L / 2 + 1.5}" text-anchor="end" class="rgk-lab" style="font-size:3.6px">Fond</text><text x="${mg - 2}" y="${y1 + L / 2 + 1.5}" text-anchor="end" class="rgk-lab" style="font-size:3.6px">Devant</text>`;
+  const btl = (cx, y, coul, vide) => `<g pointer-events="none"${vide ? ' opacity=".35"' : ""}><rect x="${(cx - 1.1).toFixed(2)}" y="${y.toFixed(2)}" width="2.2" height="8" rx="1" fill="${vide ? "none" : coul}" stroke="#2a2420" stroke-width=".4" stroke-dasharray="${vide ? ".8 .6" : "none"}"/><rect x="${(cx - R).toFixed(2)}" y="${(y + 7).toFixed(2)}" width="${(2 * R).toFixed(2)}" height="${L - 8}" rx="${(R * 0.9).toFixed(2)}" fill="${vide ? "none" : coul}" stroke="#2a2420" stroke-width=".5" stroke-dasharray="${vide ? "1 .8" : "none"}"/></g>`;
+  g.slots.forEach((sl, k) => {
+    const cx = X(sl.x);
+    [[y0, K.ar.get(k), ARRK + k], [y1, K.av.get(k), k]].forEach(([y, b, kk]) => {
+      if (b) { const v = vinDe(b); s += `<g class="rgk-b"${b.id ? ` data-b="${b.id}"` : ""}>${btl(cx, y, COL[v?.couleur] || COL.autre, false)}<title>${esc(v ? nomVin(v) : "?")}</title></g>`; }
+      else { s += btl(cx, y, "", true); if (K.libre(kk)) s += `<circle cx="${cx.toFixed(2)}" cy="${(y + L / 2 + 3).toFixed(2)}" r="${(R * 1.05).toFixed(2)}" class="rgk-k${kk === cur ? " cur" : ""}" data-k="${kk}"><title>${esc(K.nomK(kk))} · libre</title></circle>`; }
+    });
+  });
+  s += `<text x="${mg + W / 2}" y="${VH - 2}" text-anchor="middle" class="rgk-lab" style="font-size:3.4px">vue de dessus · touche une place</text>`;
+  return `<svg viewBox="0 0 ${VW.toFixed(1)} ${VH.toFixed(1)}" class="rgk-svg" role="img" aria-label="${esc(nomRg(r))}, vue de dessus">${s}</svg>`;
 }
 /** Vue d'ensemble : chaque mur de la cave, ses casiers à leur place, remplis de leurs bouteilles. Toucher un casier le choisit. */
 function ensembleRg(caveId, sel) {
