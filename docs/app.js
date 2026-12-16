@@ -1564,8 +1564,11 @@ function deplacer(b) {
       let emp = $("#dt").value.trim() || null;
       if (rid && l && c) {
         const pris = new Set(S.d.bouteilles.filter((x) => x.id !== b.id && x.statut === "en_cave" && x.rangement_id === rid && x.ligne === l && x.colonne === c).map((x) => (x.emplacement === ARR ? 2 : 1)));
-        const d = [1, 2].slice(0, profRg(S.d.rangements.find((x) => x.id === rid))).find((k) => !pris.has(k));
-        if (!d) return toast("Cette place est déjà occupée.");
+        // Place touchée sur le dessin : devant ou derrière, comme choisi (une place « derrière » est notée k + ARRK)
+        const k = EMP_SEL.d?.[0], pr = profRg(S.d.rangements.find((x) => x.id === rid));
+        const voulu = k == null ? null : k >= ARRK ? 2 : 1;
+        const d = voulu && voulu <= pr ? (pris.has(voulu) ? null : voulu) : [1, 2].slice(0, pr).find((x) => !pris.has(x));
+        if (!d) return toast(voulu === 2 ? "La place derrière est déjà prise." : voulu === 1 ? "La place devant est déjà prise." : "Cette place est déjà occupée.");
         emp = d === 2 ? ARR : null;
       }
       const avant = emplacementTxt(b);
@@ -1775,7 +1778,7 @@ async function analyser() {
   } catch (e) { attente(null); etat.innerHTML = `<p class="err">Analyse impossible : ${esc(e.message)}. Tu peux passer en saisie manuelle.</p>`; $("#go").disabled = false; }
 }
 function scanVin(i) {
-  SCAN.idx = i; const v = SCAN.tous[i]; SCAN.res = v; SCAN.coteVal = undefined; SCAN.coteP = S.demo || window.CAVE_DEMO ? null : coteEnFond(v);
+  SCAN.idx = i; const v = SCAN.tous[i]; SCAN.res = v; SCAN.coteVal = undefined; SCAN.coteP = null; // le prix est estimé après l'ajout, sur la fiche vérifiée
   const ph = (v.photos || []).map((k) => SCAN.blobsTous?.[k]).filter(Boolean);
   SCAN.blobs = SCAN.tous.length > 1 ? ph : SCAN.blobsTous;
 }
@@ -1788,11 +1791,15 @@ function depuisWineapi(w) {
 function formulaireAjout(z) {
   const r = SCAN.res || { etiquette: {}, estimation: {} };
   const et = r.etiquette || {}, es = r.estimation || {}, wa = depuisWineapi(r.wineapi);
+  // Champs à vérifier (lecture peu sûre ou écart entre sources) et à compléter (vides alors qu'ils comptent)
+  const IMPORTANTS = ["domaine", "cuvee", "appellation", "region", "millesime", "couleur"], AVERIF = [], ACOMPL = [];
   const lignes = CHAMPS.slice(0, 11).map(([k, l, t]) => {
     const lu = et[k]?.valeur ?? null, conf = et[k]?.confiance ?? 0, src = wa[k] ?? (k === "gamme" ? es.gamme : null);
     const val = lu ?? src ?? "";
     const conflit = lu != null && src != null && String(lu).toLowerCase().trim() !== String(src).toLowerCase().trim();
-    return `<div class="cmpr"><div class="l muted">${l}${lu != null ? `<span class="conf ${conf >= 85 ? "ok" : "mid"} m">lu ${conf} %</span>` : ""}</div><div class="e">${lu != null ? `<span class="t">${esc(lu)}</span><span class="conf ${conf >= 85 ? "ok" : "mid"}">lu ${conf} %</span>` : '<span class="muted">—</span>'}</div><div class="w${src != null ? "" : " vide"}" style="color:var(--wine)">${src != null ? `<span class="m muted">${esc(r.source || (r.wineapi ? "wineapi.io" : "Source"))} : </span>${esc(src)}` : '<span class="muted">—</span>'}${conflit ? `<div class="conflict">Écart avec l'étiquette</div>` : ""}</div><div class="v">${champInput(k, t, val, "n")}</div></div>`;
+    const etat = String(val).trim() === "" ? (IMPORTANTS.includes(k) ? "manque" : "") : (lu != null && conf < 85) || conflit ? "verif" : "";
+    if (etat === "verif") AVERIF.push([k, l]); if (etat === "manque") ACOMPL.push([k, l]);
+    return `<div class="cmpr ${etat}" data-champ="${k}"><div class="l muted">${l}${etat ? `<span class="etat-b">${etat === "verif" ? "À vérifier" : "À compléter"}</span>` : ""}${lu != null ? `<span class="conf ${conf >= 85 ? "ok" : "mid"} m">lu ${conf} %</span>` : ""}</div><div class="e">${lu != null ? `<span class="t">${esc(lu)}</span><span class="conf ${conf >= 85 ? "ok" : "mid"}">lu ${conf} %</span>` : '<span class="muted">—</span>'}</div><div class="w${src != null ? "" : " vide"}" style="color:var(--wine)">${src != null ? `<span class="m muted">${esc(r.source || (r.wineapi ? "wineapi.io" : "Source"))} : </span>${esc(src)}` : '<span class="muted">—</span>'}${conflit ? `<div class="conflict">Écart avec l'étiquette</div>` : ""}</div><div class="v">${champInput(k, t, val, "n")}</div></div>`;
   }).join("");
   const garde = [["maturite_debut", "Maturité dès"], ["apogee_debut", "Apogée de"], ["apogee_fin", "Apogée à"], ["declin_debut", "Déclin dès"]];
   const cep = (r.wineapi?.grapes?.length ? r.wineapi.grapes.map((g) => ({ nom: g.name, pct: null })) : es.cepages || []);
@@ -1801,6 +1808,9 @@ function formulaireAjout(z) {
   z.innerHTML = `<div class="grid">
     ${SCAN.tous?.length > 1 ? `<div class="banner" style="grid-column:1/-1"><span><b>Vin ${SCAN.idx + 1} sur ${SCAN.tous.length}</b> · ${SCAN.tous.length} vins différents détectés sur tes photos. Vérifie celui-ci et ajoute-le : le suivant s'affichera ensuite.</span></div>` : ""}
     <section class="card c8"><div class="row" style="justify-content:space-between"><h2>${SCAN.mode === "saisie" ? "Saisie manuelle" : "Lu sur l'étiquette / Complété automatiquement"}</h2>${r.duree_ms ? `<span class="chip">${(r.duree_ms / 1000).toFixed(1)} s</span>` : ""}</div>
+      ${SCAN.res ? `<div class="a-faire" id="a-faire">${AVERIF.length ? `<div><b class="af-v">À vérifier (${AVERIF.length})</b> ${AVERIF.map(([k, l]) => `<button type="button" class="af-c v" data-aller="${k}">${l}</button>`).join("")}</div>` : ""}
+        <div><b class="af-m">À compléter</b> ${ACOMPL.map(([k, l]) => `<button type="button" class="af-c m" data-aller="${k}">${l}</button>`).join("")}${[["prix_achat", "Prix d'achat"], ["fournisseur", "Fournisseur"], ...(es.apogee_debut ? [] : [["apogee_debut", "Garde"]])].map(([k, l]) => `<button type="button" class="af-c m" data-aller="${k}">${l}</button>`).join("")}</div>
+        <small class="muted">Touche un champ pour y aller. Le reste a été lu avec confiance.</small></div>` : ""}
       ${SCAN.mode === "saisie" && !SCAN.res ? `<div class="form">${CHAMPS.slice(0, 11).map(([k, l, t]) => `<label class="f">${l}${champInput(k, t, "", "n")}</label>`).join("")}</div>` :
       `<div class="cmp4"><div class="cmpr h"><div>Champ</div><div>Étiquette</div><div>${esc(r.source || (r.wineapi ? "wineapi.io" : "Sources"))}</div><div>Valeur retenue</div></div>${lignes}</div>
       <div class="src">Sources :${r.sources?.etiquette ? `<span class="s">${esc(r.sources.etiquette)}</span>` : ""}${r.wineapi ? `<span class="s">wineapi.io${r.wineapi_confiance ? " · confiance " + Math.round(r.wineapi_confiance * (r.wineapi_confiance <= 1 ? 100 : 1)) + " %" : ""}</span>` : `<span>· vin non trouvé sur wineapi.io</span>`}${r.source ? `<span class="s">${esc(r.source)}</span>` : ""}</div>
@@ -1821,6 +1831,10 @@ function formulaireAjout(z) {
       <button class="btn primary" id="save">Ajouter à la cave</button><button class="btn" id="cancel">${SCAN.tous?.length > 1 && SCAN.idx < SCAN.tous.length - 1 ? "Passer ce vin" : "Annuler"}</button></section></div>`;
   $("#cancel").onclick = () => { if (vinSuivant()) return; SCAN = { mode: SCAN.mode, fichiers: [], res: null }; vScan(); };
   $("#save").onclick = enregistrerScan;
+  // « À vérifier / À compléter » : toucher un nom amène au champ ; un champ rempli ou relu perd son signal
+  z.querySelectorAll("[data-aller]").forEach((b) => (b.onclick = () => { const el = $(`#n_${b.dataset.aller}`); if (!el) return; el.scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => el.focus({ preventScroll: true }), 350); }));
+  const vu = (e) => { const id = (e.target.id || "").replace(/^n_/, ""); if (!id || !String(e.target.value || "").trim()) return; const row = z.querySelector(`.cmpr[data-champ="${id}"]`); if (row) { row.classList.remove("verif", "manque"); row.querySelector(".etat-b")?.remove(); } z.querySelector(`[data-aller="${id}"]`)?.classList.add("ok"); };
+  z.addEventListener("change", vu); z.addEventListener("focusout", vu);
 }
 async function enregistrerScan() {
   const btn = $("#save"); btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
