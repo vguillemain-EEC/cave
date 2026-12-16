@@ -1177,7 +1177,9 @@ function svgCasier(r, prof = 1) {
   if (r.forme === "etagere") {
     // Étagère ouverte : les bouteilles couchées posées sur une planche
     const g = geometrie("etagere", r.largeur_m, r.hauteur_m, r.lignes, r.colonnes), X = (x) => ox + x * 100, Y = (y) => oy - y * 100;
-    g.slots.forEach((sl, i) => (s += culBouteille(u, X(sl.x), Y(sl.y), (sl.r || 0.039) * 95, i, hashN(i + 11) < 0.72)));
+    const Rb = (sl) => (sl.r || 0.039) * 95;
+    if (prof > 1) g.slots.forEach((sl, i) => (s += culBouteille(u, X(sl.x) + Rb(sl) * 0.28, Y(sl.y) - Rb(sl) * 0.32, Rb(sl), i + 500, hashN(i + 41) < 0.6, true)));
+    g.slots.forEach((sl, i) => (s += culBouteille(u, X(sl.x), Y(sl.y), Rb(sl), i, hashN(i + 11) < 0.72)));
     s += planche(u, m - 2, m + h - 1.6, w + 4, 4);
     return { svg: s, VW, VH };
   }
@@ -2834,7 +2836,7 @@ function lignesModele(m, qte = 1) {
   if (m.arm) return clayettesArmoire(m.arm).map((x) => ({ nom: x.nom, type: "grille", forme: "clayette", lignes: x.lignes, colonnes: x.colonnes, largeur_m: +x.w.toFixed(3), hauteur_m: +x.h.toFixed(3), _arm: true }));
   return [...Array(qte)].map((_, i) => ({ nom: qte > 1 ? `${m.nom} ${i + 1}` : m.nom, ...m.r }));
 }
-function miniRg(r) { try { const x = svgCasier({ id: "_m", nom: r.nom, libelle_lignes: "R", libelle_colonnes: "C", ...r }, 1); return `<svg viewBox="0 0 ${x.VW.toFixed(1)} ${x.VH.toFixed(1)}" aria-hidden="true">${x.svg}</svg>`; } catch { return ""; } }
+function miniRg(r, prof = 1) { try { const x = svgCasier({ id: "_m", nom: r.nom, libelle_lignes: "R", libelle_colonnes: "C", ...r }, prof); return `<svg viewBox="0 0 ${x.VW.toFixed(1)} ${x.VH.toFixed(1)}" aria-hidden="true">${x.svg}</svg>`; } catch { return ""; } }
 function miniArm(m) { try { const x = svgArmoire({ ...m.arm, cl: clayettesArmoire(m.arm) }); return x.svg ? `<svg viewBox="0 0 ${x.VW.toFixed(1)} ${x.VH.toFixed(1)}" aria-hidden="true">${x.svg}</svg>` : ""; } catch { return `<div class="as-arm"><i></i><i></i><i></i><i></i><i></i></div>`; } }
 
 /* Place automatiquement les nouveaux rangements : mur le moins rempli, 4 par niveau */
@@ -3008,10 +3010,11 @@ function propositionPlan(caveId, res, urls) {
         ${r.on ? `<div class="pp-q"><button type="button" data-d="-1" aria-label="Moins">−</button><span><b>${cap(r)}</b> bouteille${cap(r) > 1 ? "s" : ""}</span><button type="button" data-d="1" aria-label="Plus">+</button><button type="button" class="btn-link pp-mod">${ouvert === i ? "Fermer" : "Modifier"}</button></div>
           ${["caisse", "vrac"].includes(r.type) ? "" : `<div class="pp-pr"><span>Profondeur</span><div class="seg">${[1, 2].map((p) => `<button type="button" data-p="${p}" aria-pressed="${(r.profondeur || 1) === p}">${p === 1 ? "1 bouteille" : "2 l'une derrière l'autre"}</button>`).join("")}</div></div>`}` : ""}
         ${r.on && r.remarque ? `<small class="muted pp-rem">${esc(r.remarque)}</small>` : ""}
-        ${r.on && ouvert === i ? `<div class="pp-det"><div class="as-vis">${miniRg(r)}</div>
+        ${r.on && ouvert === i ? `<div class="pp-det"><div class="as-vis">${miniRg(r, r.profondeur || 1)}</div>
           <label>Nom<input class="as-nom" data-c="nom" value="${esc(r.nom)}"></label>
           <label>Type<select data-c="forme">${Object.entries(FORMES).map(([k, l]) => `<option value="${k}" ${r.forme === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
           <div class="pp-2"><label>${la}<input type="number" inputmode="numeric" min="1" max="60" data-c="lignes" value="${r.lignes}"></label><label>${lb}<input type="number" inputmode="numeric" min="1" max="80" data-c="colonnes" value="${r.colonnes}"></label></div>
+          <label>Profondeur<select data-c="profondeur"><option value="1" ${(r.profondeur || 1) === 1 ? "selected" : ""}>1 bouteille</option><option value="2" ${r.profondeur === 2 ? "selected" : ""}>2 bouteilles l'une derrière l'autre</option></select></label>
           <div class="pp-2"><label>Largeur (cm)<input type="number" inputmode="numeric" min="10" max="400" data-c="largeur_m" value="${Math.round(r.largeur_m * 100)}"></label><label>Hauteur (cm)<input type="number" inputmode="numeric" min="8" max="300" data-c="hauteur_m" value="${Math.round(r.hauteur_m * 100)}"></label></div></div>` : ""}
       </div>`; }).join("")}</div>
       <button type="button" class="btn pp-plus" id="pp-plus">+ Ajouter un rangement oublié</button>

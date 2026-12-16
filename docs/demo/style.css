@@ -744,3 +744,6 @@ html.aide-lock,html.aide-lock body{overflow:hidden;overscroll-behavior:none}
 .pp-ph:only-child{margin:0 auto}
 .pp-pr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
 .pp-pr .seg button{font-size:12.5px;padding:6px 10px}
+.pp-pr .seg{background:var(--sunk);border:1px solid var(--line)}
+.pp-pr .seg button[aria-pressed="true"]{background:var(--wine);color:#fff;font-weight:700}
+.pp-det .as-nom{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:var(--bg);font-weight:600}
