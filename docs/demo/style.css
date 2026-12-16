@@ -796,3 +796,9 @@ body:has(.sc-barre) .aide-fab{display:none}
 .aide-fab svg{width:22px;height:22px;flex:none}
 .aide-fab.cache{transform:translateY(130%);opacity:0;pointer-events:none}
 @media (max-width:760px){.aide-fab{width:50px;height:50px;padding:0;justify-content:center;right:max(14px,env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}}
+
+/* 3D sur téléphone : la fiche du vin reste visible en bas de l'écran, sans défiler */
+@media (max-width:760px){
+.s3d-wrap .carte3d{position:fixed;left:10px;right:10px;bottom:calc(74px + env(safe-area-inset-bottom));max-height:42vh;z-index:65;box-shadow:0 -6px 28px rgba(0,0,0,.35)}
+body:has(.s3d-wrap .carte3d) .aide-fab{display:none}
+}

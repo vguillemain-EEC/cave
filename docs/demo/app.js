@@ -858,6 +858,8 @@ function carte3d(b, v) {
     ${v.apogee_debut ? `<div class="muted" style="font-size:13px">À boire ${v.apogee_debut}${v.apogee_fin && v.apogee_fin !== v.apogee_debut ? "–" + v.apogee_fin : ""}${v.declin_debut ? ` · déclin dès ${v.declin_debut}` : ""}</div>` : ""}
     <div class="row" style="margin-top:8px"><button class="btn sm" id="c3d">Déplacer</button><button class="btn sm" id="c3s">Sortir</button><a class="btn sm primary" href="#vin-${v.id}">Fiche du vin</a></div></div>`;
   $("#c3x").onclick = () => { $("#carte3d").innerHTML = ""; S.vue3d?.rentrer(); };
+  // Téléphone : la fiche s'affiche en bas de l'écran ; on remonte la 3D pour voir la bouteille sortie au-dessus
+  if (innerWidth <= 760) { const r = $("#s3d")?.getBoundingClientRect(); if (r && (r.top > 90 || r.top < -40)) scrollBy({ top: r.top - 70, behavior: "smooth" }); }
   $("#s3dret") && ($("#s3dret").hidden = false);
   $("#c3d").onclick = () => deplacer(b);
   $("#c3s").onclick = () => sortir(v);
