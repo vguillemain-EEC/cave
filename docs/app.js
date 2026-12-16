@@ -10,7 +10,8 @@ async function verifierVersion() {
   try {
     const h = await (await fetch("index.html?_=" + Date.now(), { cache: "no-store" })).text();
     const v = h.match(/app\.js\?v=(\d+)/)?.[1];
-    if (v && VERSION && v !== VERSION && sessionStorage.getItem("cave-maj") !== v) { sessionStorage.setItem("cave-maj", v); location.reload(); }
+    // Adresse nouvelle (?maj=…) : le téléphone ne peut pas resservir l'ancienne page gardée en cache
+    if (v && VERSION && v !== VERSION && sessionStorage.getItem("cave-maj") !== v && !document.querySelector("dialog[open]")) { sessionStorage.setItem("cave-maj", v); location.replace(location.pathname + "?maj=" + v + location.hash); }
   } catch {}
 }
 verifierVersion(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") verifierVersion(); });
@@ -1543,7 +1544,7 @@ function placesChoisies(p, n) {
   return placesLibres(rid, n, +$(`#${p}l`)?.value || 0, +$(`#${p}c`)?.value || 0);
 }
 function ajouterBouteilles(v) {
-  modal(`<h2>Ajouter des bouteilles</h2><div class="form"><label class="f">Quantité<input id="aq" type="number" min="1" value="1"></label><label class="f">Prix unitaire (€)<input id="ap" type="number" step="0.01" value="${v.prix_achat ?? ""}"></label><label class="f">Fournisseur<input id="af" value="${esc(v.fournisseur ?? "")}"></label>${choixEmplacement("a", true, "#aq")}</div>
+  modal(`<h2>Ajouter des bouteilles</h2><div class="form"><label class="f">Quantité<input id="aq" type="number" min="1" value="1"></label><label class="f">Prix unitaire (€)<input id="ap" type="number" step="0.01" value="${v.prix_achat ?? ""}"></label><label class="f">Origine${champOrigine("af", v.fournisseur)}</label>${choixEmplacement("a", true, "#aq")}</div>
     <div class="dlg-foot"><button class="btn" value="x" formnovalidate>Annuler</button><button class="btn primary" id="ok" type="button">Ajouter</button></div>`, () => {
     $("#ok").onclick = async () => {
       const n = Math.max(1, +$("#aq").value || 1); const places = placesChoisies("a", n);
@@ -1615,7 +1616,7 @@ function ajouterAvis(v) {
     };
   });
 }
-const CHAMPS = [["domaine", "Domaine", "liste"], ["cuvee", "Cuvée", "text"], ["appellation", "Appellation", "liste"], ["region", "Région", "liste"], ["pays", "Pays", "liste"], ["millesime", "Millésime", "annee"], ["couleur", "Couleur", "couleur"], ["degre", "Degré (% vol.)", "degre"], ["conditionnement", "Conditionnement", "choix"], ["gamme", "Gamme", "choix"], ["classement", "Classement", "liste"], ["maturite_debut", "Maturité dès", "garde"], ["apogee_debut", "Apogée de", "garde"], ["apogee_fin", "Apogée à", "garde"], ["declin_debut", "Déclin dès", "garde"], ["prix_achat", "Prix d'achat unitaire (€)", "number"], ["date_achat", "Date d'achat", "date"], ["fournisseur", "Fournisseur", "liste"]];
+const CHAMPS = [["domaine", "Domaine", "liste"], ["cuvee", "Cuvée", "text"], ["appellation", "Appellation", "liste"], ["region", "Région", "liste"], ["pays", "Pays", "liste"], ["millesime", "Millésime", "annee"], ["couleur", "Couleur", "couleur"], ["degre", "Degré (% vol.)", "degre"], ["conditionnement", "Conditionnement", "choix"], ["gamme", "Gamme", "choix"], ["classement", "Classement", "liste"], ["maturite_debut", "Maturité dès", "garde"], ["apogee_debut", "Apogée de", "garde"], ["apogee_fin", "Apogée à", "garde"], ["declin_debut", "Déclin dès", "garde"], ["prix_achat", "Prix d'achat unitaire (€)", "number"], ["date_achat", "Date d'achat", "date"], ["fournisseur", "Origine", "liste"]];
 const CHOIX = {
   conditionnement: ["18,75 cl (Piccolo)", "37,5 cl (Demi-bouteille)", "50 cl (Pot / Jennie)", "62 cl (Clavelin)", "70 cl", "75 cl", "100 cl (Litre)", "150 cl (Magnum)", "300 cl (Jéroboam)", "450 cl (Réhoboam)", "600 cl (Mathusalem)", "900 cl (Salmanazar)", "1200 cl (Balthazar)", "1500 cl (Nabuchodonosor)"],
   gamme: ["Accessible", "Intermédiaire", "Premium", "Prestige"],
@@ -1623,11 +1624,27 @@ const CHOIX = {
 const PRESETS = {
   pays: ["France", "Italie", "Espagne", "Portugal", "Allemagne", "Autriche", "Suisse", "Hongrie", "Grèce", "Liban", "États-Unis", "Argentine", "Chili", "Afrique du Sud", "Australie", "Nouvelle-Zélande"],
   region: ["Alsace", "Beaujolais", "Bordeaux", "Bourgogne", "Champagne", "Corse", "Jura", "Languedoc", "Provence", "Roussillon", "Savoie", "Sud-Ouest", "Vallée de la Loire", "Vallée du Rhône", "Piémont", "Toscane", "Vénétie", "Rioja", "Douro", "Porto", "Mosel", "Baden", "Württemberg"],
+  fournisseur: ["Cadeau", "Caviste", "Achat au domaine", "Site internet", "Grande surface", "Foire aux vins", "Salon des vins", "Enchères", "Cave familiale / héritage"],
   classement: ["Grand Cru", "Premier Cru", "Grand Cru Classé", "Premier Grand Cru Classé", "Cru Classé", "Cru Bourgeois", "Village", "Réserve", "Reserva", "Gran Reserva", "Riserva", "VDP Grosse Lage", "VDP Erste Lage"],
 };
 const condNorm = (v) => { if (!v) return ""; const m = String(v).replace(",", ".").match(/[\d.]+/); if (!m) return v; const cl = +m[0] < 10 ? +m[0] * 100 : +m[0]; return CHOIX.conditionnement.find((o) => +o.replace(",", ".").match(/[\d.]+/)[0] === cl) || v; };
+// Origine d'une bouteille : choix rapides (cadeau, caviste, domaine…) ou texte libre avec « Autre »
+function champOrigine(id, val) {
+  const P = PRESETS.fournisseur, v = val ?? "";
+  return `<input id="${id}" list="dl_${id}" autocomplete="off" value="${esc(v)}" placeholder="Choisis ou écris l'origine"><datalist id="dl_${id}">${listeValeurs("fournisseur").map((o) => `<option value="${esc(o)}">`).join("")}</datalist>
+    <span class="orig-ch">${[...P, "Autre"].map((o) => `<button type="button" data-orig="${id}" data-v="${esc(o)}" aria-pressed="${o === v}">${esc(o)}</button>`).join("")}</span>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-orig]"); if (!b) return; e.preventDefault();
+  const el = document.getElementById(b.dataset.orig); if (!el) return;
+  const autre = b.dataset.v === "Autre";
+  el.value = autre ? "" : b.dataset.v; if (autre) { el.placeholder = "Précise l'origine (ex. : ami, restaurant…)"; el.focus(); }
+  b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+});
 function listeValeurs(k) { return [...new Set([...(PRESETS[k] || []), ...(S.d.vins || []).map((v) => v[k]).filter(Boolean)])].sort((a, b) => String(a).localeCompare(String(b), "fr")); }
 const champInput = (k, t, val, pre = "e") => {
+  if (k === "fournisseur") return champOrigine(`${pre}_${k}`, val);
   if (t === "couleur") return `<select id="${pre}_${k}"><option value=""></option>${Object.entries(COUL_LIB).map(([c, l]) => `<option value="${c}" ${val === c ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   if (t === "choix") { const v0 = k === "conditionnement" ? condNorm(val) : val ?? ""; const opts = CHOIX[k].includes(v0) || !v0 ? CHOIX[k] : [v0, ...CHOIX[k]]; return `<select id="${pre}_${k}"><option value=""></option>${opts.map((o) => `<option ${o === v0 ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`; }
   if (t === "annee") return `<select id="${pre}_${k}"><option value="">Sans année</option>${Array.from({ length: NOW - 1899 }, (_, i) => NOW - i).map((y) => `<option ${+val === y ? "selected" : ""}>${y}</option>`).join("")}</select>`;
@@ -1846,7 +1863,7 @@ function formulaireAjout(z) {
     </section>
     <section class="card c4"><h2>Achat et rangement</h2><div class="form" style="grid-template-columns:1fr 1fr">
       <label class="f">Quantité<input id="n_q" type="number" min="1" value="1"></label><label class="f">Prix unitaire (€)<input id="n_prix_achat" type="number" step="0.01"></label>
-      <label class="f">Date d'achat<input id="n_date_achat" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><label class="f">Fournisseur<input id="n_fournisseur" list="dl_fournisseur" autocomplete="off"><datalist id="dl_fournisseur">${listeValeurs("fournisseur").map((o) => `<option value="${esc(o)}">`).join("")}</datalist></label>
+      <label class="f">Date d'achat<input id="n_date_achat" type="date" value="${new Date().toISOString().slice(0, 10)}"></label><label class="f wide">Origine${champOrigine("n_fournisseur", "")}</label>
       ${choixEmplacement("n", true, "#n_q")}</div>
       ${SCAN.blobs?.length ? `<div class="preview">${SCAN.blobs.map((b) => `<img src="${URL.createObjectURL(b)}" alt="">`).join("")}</div><div class="muted" style="font-size:12px">Les ${SCAN.blobs.length} photos seront conservées avec la fiche.</div>` : ""}
       <button class="btn primary" id="save">Ajouter à la cave</button><button class="btn" id="cancel">${SCAN.tous?.length > 1 && SCAN.idx < SCAN.tous.length - 1 ? "Passer ce vin" : "Annuler"}</button></section></div>`;
@@ -2796,7 +2813,7 @@ function dessinerFil() {
   $("#aide-chips") && ($("#aide-chips").hidden = AIDE.msgs.length > 2);
   f.scrollTop = f.scrollHeight;
 }
-const LIB_CH = { domaine: "Domaine", cuvee: "Cuvée", appellation: "Appellation", region: "Région", pays: "Pays", millesime: "Millésime", couleur: "Couleur", degre: "Degré", conditionnement: "Format", prix_achat: "Prix d'achat", valeur_unitaire: "Valeur", maturite_debut: "Maturité", apogee_debut: "Début d'apogée", apogee_fin: "Fin d'apogée", declin_debut: "Déclin", notes: "Notes", fournisseur: "Fournisseur", nom: "Nom", type: "Type", forme: "Forme", lignes: "Rangées", colonnes: "Colonnes", libelle_lignes: "Préfixe rangées", libelle_colonnes: "Préfixe colonnes", largeur_m: "Largeur (m)", hauteur_m: "Hauteur (m)" };
+const LIB_CH = { domaine: "Domaine", cuvee: "Cuvée", appellation: "Appellation", region: "Région", pays: "Pays", millesime: "Millésime", couleur: "Couleur", degre: "Degré", conditionnement: "Format", prix_achat: "Prix d'achat", valeur_unitaire: "Valeur", maturite_debut: "Maturité", apogee_debut: "Début d'apogée", apogee_fin: "Fin d'apogée", declin_debut: "Déclin", notes: "Notes", fournisseur: "Origine", nom: "Nom", type: "Type", forme: "Forme", lignes: "Rangées", colonnes: "Colonnes", libelle_lignes: "Préfixe rangées", libelle_colonnes: "Préfixe colonnes", largeur_m: "Largeur (m)", hauteur_m: "Hauteur (m)" };
 function carteAction(a, i, k, m) {
   if (a.op === "naviguer") return `<button type="button" class="aide-act-btn" data-nav="${i}|${k}">${a.texte ? `Me montrer « ${esc(a.texte)} »` : "M'y emmener"} →</button>`;
   if (a.op === "construire_cave") return `<button type="button" class="aide-act-btn" data-cc="1">Ouvrir l'assistant de cave →</button>`;
